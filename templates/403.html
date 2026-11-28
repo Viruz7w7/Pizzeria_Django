@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Permiso insuficiente — Pizzería{% endblock %}
+
+{% block contenido %}
+<section class="tarjeta tarjeta-centrada">
+    <h1>Acceso denegado (403)</h1>
+    <p>No tienes permisos suficientes para acceder a esta sección o realizar esta acción con tu rol actual.</p>
+    <div class="acciones-formulario">
+        <a href="{% url 'cuentas:iniciar_sesion' %}" class="boton boton-primario">Volver al inicio</a>
+    </div>
+</section>
+{% endblock %}

@@ -1,0 +1,34 @@
+# Entornos virtuales de Python
+.venv/
+venv/
+env/
+
+# Archivos compilados y caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Variables de entorno locales (secretos y credenciales)
+.env
+.env.*
+!.env.example
+
+# Base de datos SQLite local y archivos temporales
+db.sqlite3
+db.sqlite3-journal
+*.sqlite3
+
+# Archivos estáticos recolectados y logs
+staticfiles/
+media/
+*.log
+
+# Configuración local de IDEs y editores (PyCharm, VS Code)
+.idea/
+.vscode/
+*.iml
+
+# Archivos del sistema operativo
+Thumbs.db
+Desktop.ini
+.DS_Store

@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Restablecer contraseña — Pizzería{% endblock %}
+
+{% block contenido %}
+<section class="tarjeta tarjeta-centrada">
+    <h1>Restablecer contraseña</h1>
+    <p>Cuenta: <strong>{{ usuario_objetivo.username }}</strong> ({{ usuario_objetivo.perfil.get_rol_display }})</p>
+
+    <form method="post" class="formulario">
+        {% csrf_token %}
+
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        {% for campo in formulario %}
+            <div class="campo">
+                {{ campo.label_tag }}
+                {{ campo }}
+                {% if campo.help_text %}
+                    <span class="campo-ayuda">{{ campo.help_text }}</span>
+                {% endif %}
+                {% if campo.errors %}
+                    {{ campo.errors }}
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-primario">Guardar nueva contraseña</button>
+            <a href="{% url 'cuentas:lista_usuarios' %}" class="boton boton-secundario">Cancelar</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Gestión de Usuarios — Pizzería{% endblock %}
+
+{% block contenido %}
+<div class="cabecera-seccion">
+    <h1>Gestión de usuarios</h1>
+    <a href="{% url 'cuentas:crear_usuario' %}" class="boton boton-primario">Nuevo usuario</a>
+</div>
+
+<section class="tarjeta">
+    <div class="tabla-contenedor">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Usuario</th>
+                    <th>Rol</th>
+                    <th>Estado</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for usuario in usuarios %}
+                    <tr>
+                        <td>{{ usuario.username }}</td>
+                        <td>{{ usuario.perfil.get_rol_display }}</td>
+                        <td>
+                            {% if usuario.is_active %}
+                                <span class="insignia insignia-activo">Activo</span>
+                            {% else %}
+                                <span class="insignia insignia-inactivo">Desactivado</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'cuentas:editar_usuario' usuario.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
+                            <a href="{% url 'cuentas:restablecer_contrasena' usuario.pk %}" class="boton boton-secundario boton-pequeno">Contraseña</a>
+                            <form method="post" action="{% url 'cuentas:cambiar_estado_usuario' usuario.pk %}" class="form-en-linea">
+                                {% csrf_token %}
+                                {% if usuario.is_active %}
+                                    <button type="submit" class="boton boton-peligro boton-pequeno">Desactivar</button>
+                                {% else %}
+                                    <button type="submit" class="boton boton-exito boton-pequeno">Activar</button>
+                                {% endif %}
+                            </form>
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="4">No hay usuarios registrados.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

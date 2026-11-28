@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Inicio — Pizzería{% endblock %}
+
+{% block contenido %}
+<section class="tarjeta">
+    <h1>Bienvenido, {{ user.username }}</h1>
+    <p>Tu sesión está activa con el rol <strong>{{ user.perfil.get_rol_display }}</strong>.</p>
+    <p class="campo-ayuda">Los módulos operativos del salón estarán disponibles en las siguientes fases.</p>
+</section>
+{% endblock %}

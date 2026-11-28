@@ -1,0 +1,406 @@
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.urls import reverse
+
+from .forms import (
+    FormularioCrearUsuario,
+    FormularioEditarUsuario,
+    FormularioInicioSesion,
+    FormularioRestablecerContrasena,
+)
+from .models import PerfilUsuario, RolUsuario
+from .servicios import (
+    ErrorReglaNegocio,
+    cambiar_estado_usuario,
+    crear_usuario,
+    editar_usuario,
+    restablecer_contrasena,
+)
+
+
+class PerfilUsuarioModelTests(TestCase):
+    """Pruebas unitarias para el modelo PerfilUsuario y sus roles."""
+
+    def test_crear_perfil_usuario_con_rol_valido(self):
+        usuario = User.objects.create_user(username='mozo1', password='clave_segura_123')
+        perfil = PerfilUsuario.objects.create(usuario=usuario, rol=RolUsuario.MOZO)
+
+        self.assertEqual(usuario.perfil, perfil)
+        self.assertEqual(perfil.rol, RolUsuario.MOZO)
+        self.assertEqual(str(perfil), 'mozo1 (Mozo)')
+
+    def test_roles_permitidos_en_text_choices(self):
+        valores = {opcion for opcion, _ in RolUsuario.choices}
+        self.assertEqual(valores, {'MOZO', 'COCINA', 'CAJA', 'ADMINISTRACION'})
+
+
+class ServiciosCuentasTests(TestCase):
+    """Pruebas de reglas de negocio para creación, edición, contraseñas y protección admin."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin1',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+
+    def test_crear_usuario_valido_normaliza_espacios(self):
+        mozo = crear_usuario(
+            nombre_usuario='  mozo_juan  ',
+            contrasena='clave1234',
+            rol=RolUsuario.MOZO,
+        )
+        self.assertEqual(mozo.username, 'mozo_juan')
+        self.assertTrue(mozo.is_active)
+        self.assertTrue(mozo.check_password('clave1234'))
+        self.assertEqual(mozo.perfil.rol, RolUsuario.MOZO)
+
+    def test_rechaza_usuario_duplicado_sin_distinguir_mayusculas(self):
+        with self.assertRaises(ErrorReglaNegocio):
+            crear_usuario(
+                nombre_usuario='  ADMIN1 ',
+                contrasena='password123',
+                rol=RolUsuario.MOZO,
+            )
+
+    def test_rechaza_nombre_vacio_rol_invalido_y_contrasena_corta(self):
+        with self.assertRaises(ErrorReglaNegocio):
+            crear_usuario(
+                nombre_usuario='   ',
+                contrasena='password123',
+                rol=RolUsuario.MOZO,
+            )
+        with self.assertRaises(ErrorReglaNegocio):
+            crear_usuario(
+                nombre_usuario='cajero1',
+                contrasena='password123',
+                rol='GERENTE',
+            )
+        with self.assertRaises(ErrorReglaNegocio):
+            crear_usuario(
+                nombre_usuario='cajero1',
+                contrasena='1234567',
+                rol=RolUsuario.CAJA,
+            )
+
+    def test_editar_usuario_cambia_nombre_rol_y_estado(self):
+        cocina = crear_usuario(
+            nombre_usuario='cocina1',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        actualizado = editar_usuario(
+            usuario_id=cocina.pk,
+            nombre_usuario='caja1',
+            rol=RolUsuario.CAJA,
+            activo=False,
+            actor=self.admin,
+        )
+        self.assertEqual(actualizado.username, 'caja1')
+        self.assertFalse(actualizado.is_active)
+        self.assertEqual(actualizado.perfil.rol, RolUsuario.CAJA)
+
+    def test_editar_usuario_rechaza_duplicado_sin_distinguir_mayusculas(self):
+        cocina = crear_usuario(
+            nombre_usuario='cocina1',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        with self.assertRaises(ErrorReglaNegocio):
+            editar_usuario(
+                usuario_id=cocina.pk,
+                nombre_usuario='Admin1',
+                rol=RolUsuario.COCINA,
+                activo=True,
+                actor=self.admin,
+            )
+
+    def test_restablecer_contrasena_valida_longitud_minima(self):
+        cocina = crear_usuario(
+            nombre_usuario='cocina1',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        with self.assertRaises(ErrorReglaNegocio):
+            restablecer_contrasena(usuario_id=cocina.pk, nueva_contrasena='corta')
+
+        actualizado = restablecer_contrasena(
+            usuario_id=cocina.pk,
+            nueva_contrasena='nueva_clave_8',
+        )
+        self.assertTrue(actualizado.check_password('nueva_clave_8'))
+
+    def test_impide_autodesactivacion_y_dejar_cero_administradores_activos(self):
+        with self.assertRaises(ErrorReglaNegocio):
+            cambiar_estado_usuario(usuario_id=self.admin.pk, activo=False, actor=self.admin)
+
+        with self.assertRaises(ErrorReglaNegocio):
+            cambiar_estado_usuario(usuario_id=self.admin.pk, activo=False, actor=None)
+
+        with self.assertRaises(ErrorReglaNegocio):
+            editar_usuario(
+                usuario_id=self.admin.pk,
+                nombre_usuario='admin1',
+                rol=RolUsuario.MOZO,
+                activo=True,
+                actor=self.admin,
+            )
+
+    def test_permite_desactivar_admin_si_queda_otro_activo_y_desactivar_todos_los_mozos(self):
+        admin2 = crear_usuario(
+            nombre_usuario='admin2',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        mozo = crear_usuario(
+            nombre_usuario='mozo1',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+
+        cambiar_estado_usuario(usuario_id=mozo.pk, activo=False, actor=self.admin)
+        mozo.refresh_from_db()
+        self.assertFalse(mozo.is_active)
+
+        cambiar_estado_usuario(usuario_id=admin2.pk, activo=False, actor=self.admin)
+        admin2.refresh_from_db()
+        self.assertFalse(admin2.is_active)
+
+
+class FormulariosCuentasTests(TestCase):
+    """Pruebas unitarias para los formularios en español de cuentas."""
+
+    def test_formulario_inicio_sesion_limpia_espacios(self):
+        form = FormularioInicioSesion(
+            data={'nombre_usuario': '  mozo1 ', 'contrasena': 'password123'}
+        )
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data['nombre_usuario'], 'mozo1')
+
+    def test_formulario_crear_usuario_valida_coincidencia_y_longitud_en_espanol(self):
+        form_corto = FormularioCrearUsuario(
+            data={
+                'nombre_usuario': 'mozo1',
+                'contrasena': '123',
+                'confirmar_contrasena': '123',
+                'rol': RolUsuario.MOZO,
+                'activo': True,
+            }
+        )
+        self.assertFalse(form_corto.is_valid())
+        self.assertIn('al menos 8 caracteres', str(form_corto.errors))
+
+        form_distinto = FormularioCrearUsuario(
+            data={
+                'nombre_usuario': 'mozo1',
+                'contrasena': 'password123',
+                'confirmar_contrasena': 'otra_clave1',
+                'rol': RolUsuario.MOZO,
+                'activo': True,
+            }
+        )
+        self.assertFalse(form_distinto.is_valid())
+        self.assertIn('no coinciden', str(form_distinto.errors))
+
+    def test_formulario_editar_y_restablecer_validaciones(self):
+        form_editar = FormularioEditarUsuario(
+            data={'nombre_usuario': '   ', 'rol': 'INVALIDO', 'activo': True}
+        )
+        self.assertFalse(form_editar.is_valid())
+
+        form_reset = FormularioRestablecerContrasena(
+            data={
+                'nueva_contrasena': 'clave_segura_9',
+                'confirmar_contrasena': 'clave_segura_9',
+            }
+        )
+        self.assertTrue(form_reset.is_valid())
+
+
+class VistasYMiddlewareCuentasTests(TestCase):
+    """Pruebas de integración HTTP para RF-1, RF-2, middleware y control de roles."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_principal',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo1',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina1',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja1',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+
+    def test_anonimo_redirige_a_iniciar_sesion(self):
+        respuesta = self.client.get(reverse('cuentas:lista_usuarios'))
+        self.assertEqual(respuesta.status_code, 302)
+        self.assertIn(reverse('cuentas:iniciar_sesion'), respuesta.url)
+
+        respuesta_panel = self.client.get(reverse('cuentas:panel_inicio'))
+        self.assertEqual(respuesta_panel.status_code, 302)
+        self.assertIn(reverse('cuentas:iniciar_sesion'), respuesta_panel.url)
+
+    def test_login_valido_e_invalido_y_cuenta_desactivada(self):
+        respuesta_bad = self.client.post(
+            reverse('cuentas:iniciar_sesion'),
+            data={'nombre_usuario': 'mozo1', 'contrasena': 'incorrecta'},
+        )
+        self.assertEqual(respuesta_bad.status_code, 200)
+        self.assertContains(respuesta_bad, 'Usuario o contraseña inválidos')
+
+        inactivo = crear_usuario(
+            nombre_usuario='mozo_inactivo',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+            activo=False,
+        )
+        respuesta_inactivo = self.client.post(
+            reverse('cuentas:iniciar_sesion'),
+            data={'nombre_usuario': inactivo.username, 'contrasena': 'password123'},
+        )
+        self.assertEqual(respuesta_inactivo.status_code, 200)
+        self.assertContains(respuesta_inactivo, 'Usuario o contraseña inválidos')
+
+        respuesta_ok = self.client.post(
+            reverse('cuentas:iniciar_sesion'),
+            data={'nombre_usuario': 'ADMIN_PRINCIPAL', 'contrasena': 'password123'},
+        )
+        self.assertRedirects(respuesta_ok, reverse('cuentas:lista_usuarios'))
+
+    def test_usuario_autenticado_redirige_si_visita_login_y_cierra_sesion_por_post(self):
+        self.client.force_login(self.admin)
+        respuesta_login = self.client.get(reverse('cuentas:iniciar_sesion'))
+        self.assertRedirects(respuesta_login, reverse('cuentas:lista_usuarios'))
+
+        respuesta_get_logout = self.client.get(reverse('cuentas:cerrar_sesion'))
+        self.assertEqual(respuesta_get_logout.status_code, 405)
+
+        respuesta_post_logout = self.client.post(reverse('cuentas:cerrar_sesion'))
+        self.assertRedirects(respuesta_post_logout, reverse('cuentas:iniciar_sesion'))
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_restriccion_de_roles_devuelve_403_a_mozo_cocina_y_caja(self):
+        for usuario in (self.mozo, self.cocina, self.caja):
+            self.client.force_login(usuario)
+            respuesta = self.client.get(reverse('cuentas:lista_usuarios'))
+            self.assertEqual(respuesta.status_code, 403)
+            self.assertContains(respuesta, 'Acceso denegado', status_code=403)
+
+    def test_middleware_desactiva_y_cambia_rol_de_inmediato_en_sesion_abierta(self):
+        self.client.force_login(self.mozo)
+        self.assertEqual(self.client.get(reverse('cuentas:panel_inicio')).status_code, 200)
+
+        # Cambio de rol a ADMINISTRACION aplica en la siguiente petición
+        editar_usuario(
+            usuario_id=self.mozo.pk,
+            nombre_usuario=self.mozo.username,
+            rol=RolUsuario.ADMINISTRACION,
+            activo=True,
+            actor=self.admin,
+        )
+        self.assertEqual(self.client.get(reverse('cuentas:lista_usuarios')).status_code, 200)
+
+        # Degradación de rol a COCINA vuelve a bloquear de inmediato (403)
+        editar_usuario(
+            usuario_id=self.mozo.pk,
+            nombre_usuario=self.mozo.username,
+            rol=RolUsuario.COCINA,
+            activo=True,
+            actor=self.admin,
+        )
+        self.assertEqual(self.client.get(reverse('cuentas:lista_usuarios')).status_code, 403)
+
+        # Desactivación cierra la sesión de inmediato en la siguiente petición
+        cambiar_estado_usuario(usuario_id=self.mozo.pk, activo=False, actor=self.admin)
+        respuesta_desactivado = self.client.get(
+            reverse('cuentas:panel_inicio'),
+            follow=True,
+        )
+        self.assertRedirects(respuesta_desactivado, reverse('cuentas:iniciar_sesion'))
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.assertContains(respuesta_desactivado, 'Tu cuenta fue desactivada')
+
+    def test_crud_usuarios_y_reset_contrasena_desde_vistas_admin(self):
+        self.client.force_login(self.admin)
+
+        # Crear usuario válido
+        resp_crear = self.client.post(
+            reverse('cuentas:crear_usuario'),
+            data={
+                'nombre_usuario': 'mozo_nuevo',
+                'contrasena': 'password123',
+                'confirmar_contrasena': 'password123',
+                'rol': RolUsuario.MOZO,
+                'activo': 'on',
+            },
+        )
+        self.assertRedirects(resp_crear, reverse('cuentas:lista_usuarios'))
+        creado = User.objects.get(username='mozo_nuevo')
+
+        # Rechazar duplicado en creación
+        resp_dup = self.client.post(
+            reverse('cuentas:crear_usuario'),
+            data={
+                'nombre_usuario': 'MOZO_NUEVO',
+                'contrasena': 'password123',
+                'confirmar_contrasena': 'password123',
+                'rol': RolUsuario.MOZO,
+                'activo': 'on',
+            },
+        )
+        self.assertEqual(resp_dup.status_code, 200)
+        self.assertContains(resp_dup, 'Ya existe una cuenta')
+
+        # Editar rol y estado
+        resp_editar = self.client.post(
+            reverse('cuentas:editar_usuario', args=[creado.pk]),
+            data={
+                'nombre_usuario': 'cajero_nuevo',
+                'rol': RolUsuario.CAJA,
+                'activo': 'on',
+            },
+        )
+        self.assertRedirects(resp_editar, reverse('cuentas:lista_usuarios'))
+        creado.refresh_from_db()
+        self.assertEqual(creado.username, 'cajero_nuevo')
+        self.assertEqual(creado.perfil.rol, RolUsuario.CAJA)
+
+        # Restablecer contraseña
+        resp_reset = self.client.post(
+            reverse('cuentas:restablecer_contrasena', args=[creado.pk]),
+            data={
+                'nueva_contrasena': 'nueva_clave_8',
+                'confirmar_contrasena': 'nueva_clave_8',
+            },
+        )
+        self.assertRedirects(resp_reset, reverse('cuentas:lista_usuarios'))
+        creado.refresh_from_db()
+        self.assertTrue(creado.check_password('nueva_clave_8'))
+
+        # Desactivar usuario y bloquear autodesactivación del administrador
+        resp_estado = self.client.post(
+            reverse('cuentas:cambiar_estado_usuario', args=[creado.pk])
+        )
+        self.assertRedirects(resp_estado, reverse('cuentas:lista_usuarios'))
+        creado.refresh_from_db()
+        self.assertFalse(creado.is_active)
+
+        resp_autodesactivar = self.client.post(
+            reverse('cuentas:cambiar_estado_usuario', args=[self.admin.pk]),
+            follow=True,
+        )
+        self.assertContains(resp_autodesactivar, 'No puedes desactivar tu propia cuenta')
+        self.admin.refresh_from_db()
+        self.assertTrue(self.admin.is_active)
+

@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Iniciar sesión — Pizzería{% endblock %}
+
+{% block contenido %}
+<section class="tarjeta tarjeta-centrada">
+    <h1>Iniciar sesión</h1>
+    <p class="campo-ayuda">Ingresa tus credenciales asignadas para acceder según tu rol.</p>
+
+    <form method="post" class="formulario">
+        {% csrf_token %}
+        {% if next %}
+            <input type="hidden" name="next" value="{{ next }}">
+        {% endif %}
+
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        {% for campo in formulario %}
+            <div class="campo">
+                {{ campo.label_tag }}
+                {{ campo }}
+                {% if campo.errors %}
+                    {{ campo.errors }}
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-primario">Ingresar</button>
+        </div>
+    </form>
+</section>
+{% endblock %}

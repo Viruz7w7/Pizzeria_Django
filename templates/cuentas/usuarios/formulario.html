@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+
+{% block titulo %}{{ titulo }} — Pizzería{% endblock %}
+
+{% block contenido %}
+<section class="tarjeta tarjeta-centrada">
+    <h1>{{ titulo }}</h1>
+
+    <form method="post" class="formulario">
+        {% csrf_token %}
+
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        {% for campo in formulario %}
+            <div class="campo">
+                {{ campo.label_tag }}
+                {{ campo }}
+                {% if campo.help_text %}
+                    <span class="campo-ayuda">{{ campo.help_text }}</span>
+                {% endif %}
+                {% if campo.errors %}
+                    {{ campo.errors }}
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-primario">{{ texto_boton }}</button>
+            <a href="{% url 'cuentas:lista_usuarios' %}" class="boton boton-secundario">Cancelar</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

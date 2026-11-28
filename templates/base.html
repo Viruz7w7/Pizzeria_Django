@@ -1,0 +1,67 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block titulo %}Pizzería — Gestión de Salón{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'css/estilos.css' %}">
+</head>
+<body>
+    <header class="encabezado">
+        <div class="encabezado-contenido">
+            <div class="marca">
+                <span class="marca-titulo">Pizzería</span>
+                <span class="marca-subtitulo">Gestión de Salón</span>
+            </div>
+
+            {% if user.is_authenticated %}
+                <nav class="navegacion" aria-label="Navegación principal">
+                    {% if user.perfil %}
+                        {% if user.perfil.rol == 'ADMINISTRACION' %}
+                            <a href="{% url 'cuentas:lista_usuarios' %}" class="enlace-nav">Usuarios</a>
+                            {% block nav_administracion %}{% endblock %}
+                        {% elif user.perfil.rol == 'MOZO' %}
+                            {% block nav_mozo %}{% endblock %}
+                        {% elif user.perfil.rol == 'COCINA' %}
+                            {% block nav_cocina %}{% endblock %}
+                        {% elif user.perfil.rol == 'CAJA' %}
+                            {% block nav_caja %}{% endblock %}
+                        {% endif %}
+                    {% endif %}
+                    {% block navegacion_extra %}{% endblock %}
+                </nav>
+
+                <div class="usuario-sesion">
+                    <span class="usuario-nombre">{{ user.username }}</span>
+                    {% if user.perfil %}
+                        <span class="insignia-rol">{{ user.perfil.get_rol_display }}</span>
+                    {% endif %}
+                    <form method="post" action="{% url 'cuentas:cerrar_sesion' %}" class="form-en-linea">
+                        {% csrf_token %}
+                        <button type="submit" class="boton boton-secundario boton-pequeno">Cerrar sesión</button>
+                    </form>
+                </div>
+            {% endif %}
+        </div>
+    </header>
+
+    <main class="contenedor">
+        {% if messages %}
+            <ul class="lista-mensajes" aria-live="polite">
+                {% for mensaje in messages %}
+                    <li class="mensaje mensaje-{{ mensaje.tags|default:'info' }}">
+                        {{ mensaje }}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+
+        {% block contenido %}{% endblock %}
+    </main>
+
+    <footer class="pie-pagina">
+        <p>Sistema de Gestión de Pedidos — Pizzería</p>
+    </footer>
+</body>
+</html>
