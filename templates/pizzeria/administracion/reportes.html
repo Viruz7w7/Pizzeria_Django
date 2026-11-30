@@ -1,0 +1,84 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Reportes de Ventas — Pizzería{% endblock %}
+
+{% block contenido %}
+<div class="cabecera-seccion">
+    <h1>Reportes de ventas</h1>
+</div>
+
+<section class="tarjeta">
+    <form method="get" class="formulario">
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        <div class="rejilla-tarjetas">
+            {% for campo in formulario %}
+                <div class="campo">
+                    {{ campo.label_tag }}
+                    {{ campo }}
+                    {% if campo.errors %}
+                        {{ campo.errors }}
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-primario">Consultar reporte</button>
+            <a href="{% url 'pizzeria:reportes_ventas' %}" class="boton boton-secundario">Ver hoy</a>
+        </div>
+    </form>
+</section>
+
+{% if reporte %}
+    <section class="rejilla-tarjetas">
+        <article class="tarjeta">
+            <p class="campo-ayuda">Período consultado</p>
+            <p><strong>{{ reporte.fecha_inicio|date:"d/m/Y" }} — {{ reporte.fecha_fin|date:"d/m/Y" }}</strong></p>
+        </article>
+        <article class="tarjeta">
+            <p class="campo-ayuda">Comandas cerradas</p>
+            <p><strong>{{ reporte.cantidad_comandas }}</strong></p>
+        </article>
+        <article class="tarjeta">
+            <p class="campo-ayuda">Total vendido</p>
+            <p><strong>S/ {{ reporte.total_vendido|floatformat:2 }}</strong></p>
+        </article>
+    </section>
+
+    <section class="tarjeta">
+        <h2>Platos más vendidos</h2>
+        {% if reporte.cantidad_comandas == 0 %}
+            <p class="campo-ayuda">No existen comandas cerradas en el rango de fechas seleccionado.</p>
+        {% else %}
+            <div class="tabla-contenedor">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Producto</th>
+                            <th>Unidades vendidas</th>
+                            <th>Monto recaudado</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for plato in reporte.platos_vendidos %}
+                            <tr>
+                                <td>
+                                    {{ plato.producto__nombre }}
+                                    {% if not plato.producto__activo %}
+                                        <span class="insignia insignia-inactivo">Desactivado</span>
+                                    {% endif %}
+                                </td>
+                                <td>{{ plato.unidades_vendidas }}</td>
+                                <td>S/ {{ plato.monto_recaudado|floatformat:2 }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+    </section>
+{% endif %}
+{% endblock %}

@@ -20,12 +20,18 @@
                     {% if user.perfil %}
                         {% if user.perfil.rol == 'ADMINISTRACION' %}
                             <a href="{% url 'cuentas:lista_usuarios' %}" class="enlace-nav">Usuarios</a>
+                            <a href="{% url 'pizzeria:lista_mesas' %}" class="enlace-nav">Mesas</a>
+                            <a href="{% url 'pizzeria:lista_carta' %}" class="enlace-nav">Carta</a>
+                            <a href="{% url 'pizzeria:reportes_ventas' %}" class="enlace-nav">Reportes</a>
                             {% block nav_administracion %}{% endblock %}
                         {% elif user.perfil.rol == 'MOZO' %}
+                            <a href="{% url 'pizzeria:tablero_mozo' %}" class="enlace-nav">Mesas y Pedidos</a>
                             {% block nav_mozo %}{% endblock %}
                         {% elif user.perfil.rol == 'COCINA' %}
+                            <a href="{% url 'pizzeria:tablero_cocina' %}" class="enlace-nav">Tablero de Cocina</a>
                             {% block nav_cocina %}{% endblock %}
                         {% elif user.perfil.rol == 'CAJA' %}
+                            <a href="{% url 'pizzeria:tablero_caja' %}" class="enlace-nav">Tablero de Caja</a>
                             {% block nav_caja %}{% endblock %}
                         {% endif %}
                     {% endif %}

@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Carta de Productos — Pizzería{% endblock %}
+
+{% block contenido %}
+<div class="cabecera-seccion">
+    <h1>Carta de productos</h1>
+    <a href="{% url 'pizzeria:crear_producto' %}" class="boton boton-primario">Nuevo producto</a>
+</div>
+
+<section class="tarjeta">
+    <div class="tabla-contenedor">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Producto</th>
+                    <th>Precio unitario</th>
+                    <th>Disponibilidad</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for producto in productos %}
+                    <tr>
+                        <td>{{ producto.nombre }}</td>
+                        <td>S/ {{ producto.precio|floatformat:2 }}</td>
+                        <td>
+                            {% if producto.activo %}
+                                <span class="insignia insignia-activo">Disponible</span>
+                            {% else %}
+                                <span class="insignia insignia-inactivo">Desactivado</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{% url 'pizzeria:editar_producto' producto.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
+                            {% if producto.activo or not producto.tiene_pedidos %}
+                                <form method="post" action="{% url 'pizzeria:retirar_producto' producto.pk %}" class="form-en-linea">
+                                    {% csrf_token %}
+                                    {% if producto.tiene_pedidos %}
+                                        <button type="submit" class="boton boton-peligro boton-pequeno">Desactivar</button>
+                                    {% else %}
+                                        <button type="submit" class="boton boton-peligro boton-pequeno">Eliminar</button>
+                                    {% endif %}
+                                </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="4">No hay productos registrados en la carta.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

@@ -20,8 +20,7 @@ Aplicación web CRUD desarrollada con **Django** para la gestión integral de at
 
 ## Estado actual de implementación
 
-- **Fase 1 (`T-01` a `T-05`) completada:** configuración base, plantillas/CSS base, modelos, servicios, formularios, middleware, decoradores, vistas y pruebas de `cuentas`.
-- **Fases 2 a 4 (`T-06` a `T-14`):** planificadas y detalladas en `SDD_Guia/specs/001-pizzeria-mvp/tasks.md`.
+- **Fases 1 a 4 (`T-01` a `T-14`) completadas:** autenticación y control de roles (`cuentas`), CRUD de mesas y carta, flujo completo de Mozo, Cocina, Caja y Reportes (`pizzeria`), y suite de 60 pruebas automatizadas con `django.test.TestCase` en verde.
 
 ## Instalación y ejecución local
 

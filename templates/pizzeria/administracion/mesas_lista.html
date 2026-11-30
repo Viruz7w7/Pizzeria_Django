@@ -1,0 +1,65 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Gestión de Mesas — Pizzería{% endblock %}
+
+{% block contenido %}
+<div class="cabecera-seccion">
+    <h1>Gestión de mesas</h1>
+    <a href="{% url 'pizzeria:crear_mesa' %}" class="boton boton-primario">Nueva mesa</a>
+</div>
+
+<section class="tarjeta">
+    <div class="tabla-contenedor">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Identificador</th>
+                    <th>Capacidad</th>
+                    <th>Estado operativo</th>
+                    <th>Disponibilidad</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for mesa in mesas %}
+                    <tr>
+                        <td>{{ mesa.identificador }}</td>
+                        <td>{{ mesa.capacidad }} personas</td>
+                        <td>
+                            {% if mesa.estado_operativo == estado_ocupada %}
+                                <span class="insignia insignia-ocupada">Ocupada</span>
+                            {% else %}
+                                <span class="insignia insignia-libre">Libre</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if mesa.activa %}
+                                <span class="insignia insignia-activo">Activa</span>
+                            {% else %}
+                                <span class="insignia insignia-inactivo">Desactivada</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if mesa.estado_operativo != estado_ocupada %}
+                                <a href="{% url 'pizzeria:editar_mesa' mesa.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
+                                {% if mesa.activa %}
+                                    <form method="post" action="{% url 'pizzeria:retirar_mesa' mesa.pk %}" class="form-en-linea">
+                                        {% csrf_token %}
+                                        <button type="submit" class="boton boton-peligro boton-pequeno">Retirar / Eliminar</button>
+                                    </form>
+                                {% endif %}
+                            {% else %}
+                                <span class="campo-ayuda">En atención (bloqueada hasta cierre)</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="5">No hay mesas registradas.</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

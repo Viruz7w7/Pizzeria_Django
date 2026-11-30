@@ -44,7 +44,7 @@
 
 ## Fase 2 — Modelos del dominio `pizzeria`, Mesas y Carta (`pizzeria`)
 
-- [ ] **T-06: Implementar modelos `Mesa`, `Producto`, `Pedido`, `DetallePedido` y migración inicial de `pizzeria`**
+- [x] **T-06: Implementar modelos `Mesa`, `Producto`, `Pedido`, `DetallePedido` y migración inicial de `pizzeria`**
   - **Alcance:** `RF-3` a `RF-10`, `RNF-3`, `RNF-4`, `Principio 5`
   - **Detalle:** Definir en `pizzeria/models.py`:
     - Enums `EstadoMesa`, `EstadoPedido`, `EstadoDetalle`, `MetodoPago` (`EFECTIVO`, `TARJETA`, `YAPE_PLIN`, `TRANSFERENCIA`).
@@ -54,14 +54,14 @@
     - `DetallePedido` (`pedido` `CASCADE`, `producto` `PROTECT`, `nombre_producto`, `precio_unitario`, `cantidad >= 1`, `estado`, `creado_en` y propiedad `subtotal`).
   - **Verificación:** `makemigrations pizzeria`, `migrate`, `makemigrations --check --dry-run` y pruebas en `pizzeria/tests/test_modelos.py` (normalización única, restricción de 1 pedido abierto por mesa, `PROTECT` e importes `Decimal`).
 
-- [ ] **T-07: Implementar servicios, formularios, vistas y plantillas CRUD de Mesas**
+- [x] **T-07: Implementar servicios, formularios, vistas y plantillas CRUD de Mesas**
   - **Alcance:** `RF-3`, `Sección 6`, `Principios 3, 4 y 6`
   - **Detalle:**
     - `pizzeria/servicios/mesas.py`: `crear_mesa`, `editar_mesa`, `retirar_o_eliminar_mesa` (bloquea edición/retiro si `OCUPADA`; desactiva `activa=False` si tiene historial; elimina físicamente solo si nunca tuvo pedidos).
     - `pizzeria/forms.py` (`FormularioMesa` sin exponer `estado_operativo`), `pizzeria/vistas/administracion.py`, `pizzeria/urls.py` y templates `mesas_lista.html`, `mesa_form.html`.
   - **Verificación:** Pruebas `TestCase` en `test_servicios.py` y `test_vistas.py` cubriendo duplicados (`"Mesa 1"` / `"mesa 1"`), capacidad `<= 0` o no entera, bloqueo en `OCUPADA`, desactivación con historial y eliminación física sin historial.
 
-- [ ] **T-08: Implementar servicios, formularios, vistas y plantillas CRUD de Carta de Productos**
+- [x] **T-08: Implementar servicios, formularios, vistas y plantillas CRUD de Carta de Productos**
   - **Alcance:** `RF-4`, `RNF-3`, `Sección 6`, `Principios 3, 4 y 6`
   - **Detalle:**
     - `pizzeria/servicios/carta.py`: `crear_producto`, `editar_producto`, `retirar_o_eliminar_producto` (valida `precio > 0` con hasta 2 decimales y unicidad normalizada; desactiva `activo=False` si existe en cualquier pedido; elimina físicamente solo si nunca fue usado).
@@ -72,7 +72,7 @@
 
 ## Fase 3 — Flujo operativo de Mozo y Cocina (`RF-5`, `RF-6`, `RF-7`, `RF-8`)
 
-- [ ] **T-09: Implementar servicios transaccionales de pedidos para Mozo**
+- [x] **T-09: Implementar servicios transaccionales de pedidos para Mozo**
   - **Alcance:** `RF-5`, `RF-6`, `RF-8`, `Sección 6`, `Principios 3 y 5`
   - **Detalle:** En `pizzeria/servicios/pedidos.py` con `@transaction.atomic` y `select_for_update()`:
     - `abrir_pedido(mesa_id, mozo, items)`: valida mesa activa y `LIBRE`, mínimo 1 ítem activo con cantidad entera `>= 1`, captura `nombre_producto` y `precio_unitario`, pasa mesa a `OCUPADA`, maneja `IntegrityError` concurrente con error legible.
@@ -82,14 +82,14 @@
     - `marcar_entregado`: solo desde `COMPLETADO`; rechaza con mensaje de estado actual si está en `PENDIENTE`, `EN_PREPARACION`, `ENTREGADO`, `CERRADO` o `ANULADO`.
   - **Verificación:** Pruebas unitarias en `pizzeria/tests/test_servicios.py` para cada regla, bloqueo y caso de concurrencia.
 
-- [ ] **T-10: Implementar servicios transaccionales de preparación para Cocina**
+- [x] **T-10: Implementar servicios transaccionales de preparación para Cocina**
   - **Alcance:** `RF-7`, `Sección 6`, `Principios 3 y 5`
   - **Detalle:** En `pizzeria/servicios/pedidos.py`:
     - `obtener_pedidos_cocina()`: retorna pedidos `PENDIENTE` y `EN_PREPARACION` ordenados por `creado_en` ascendente con sus detalles.
     - `iniciar_preparacion_plato(detalle_id)` y `completar_plato(detalle_id)`: validan transición paso a paso (`NO_PREPARADO` → `EN_PREPARACION` → `COMPLETADO`) con `select_for_update()`; prohíben saltos directos y retrocesos manuales; actualizan automáticamente `Pedido` (`PENDIENTE` → `EN_PREPARACION` al iniciar el primer plato; a `COMPLETADO` cuando todos los detalles llegan a `COMPLETADO`); rechazan doble transición concurrente.
   - **Verificación:** Pruebas unitarias en `pizzeria/tests/test_servicios.py` cubriendo orden FIFO, transiciones válidas, saltos bloqueados, retrocesos bloqueados y concurrencia.
 
-- [ ] **T-11: Implementar formularios, vistas y plantillas de Mozo y Cocina**
+- [x] **T-11: Implementar formularios, vistas y plantillas de Mozo y Cocina**
   - **Alcance:** `RF-5`, `RF-6`, `RF-7`, `RF-8`, `RNF-1`, `RNF-5`
   - **Detalle:**
     - `pizzeria/vistas/mozo.py` + `templates/pizzeria/mozo/` (`tablero_mesas.html`, `abrir_pedido.html`, `detalle_pedido.html`): tablero de mesas activas con estado, progreso de platos y subtotal; apertura síncrona por cantidades numéricas enteras en productos activos (sin JS ni sesión temporal); edición/retiro inline solo en líneas `NO_PREPARADO`; agregado de platos; botones `POST` de anulación y entrega.
@@ -100,21 +100,21 @@
 
 ## Fase 4 — Caja, Reportes, Pruebas E2E y Validación Integral (`RF-9`, `RF-10`)
 
-- [ ] **T-12: Implementar servicio, formulario, vistas y plantillas de Caja**
+- [x] **T-12: Implementar servicio, formulario, vistas y plantillas de Caja**
   - **Alcance:** `RF-9`, `RNF-3`, `Sección 6`, `Principios 3, 4 y 5`
   - **Detalle:**
     - En `pizzeria/servicios/pedidos.py`: `cobrar_y_cerrar(pedido_id, cajero, metodo_pago)` en `@transaction.atomic` validando estado `ENTREGADO` y método válido en `MetodoPago`; calcula total exacto `Decimal` desde `detalles`, guarda `total_cobrado`, `metodo_pago`, `cajero`, `cerrado_en`, marca `CERRADO` (inmutable) y libera la mesa a `LIBRE`; rechaza `PENDIENTE`, `EN_PREPARACION`, `COMPLETADO`, `CERRADO`, `ANULADO` y doble cobro concurrente.
     - `pizzeria/forms.py` (`FormularioCobro`), `pizzeria/vistas/caja.py`, `templates/pizzeria/caja/` (`tablero_caja.html`, `cobrar_pedido.html`).
   - **Verificación:** Pruebas en `test_servicios.py` y `test_vistas.py` cubriendo cobro, inmutabilidad posterior, liberación de mesa, rechazo por estado y concurrencia.
 
-- [ ] **T-13: Implementar servicio, formulario, vista y plantilla de Reportes de Administración**
+- [x] **T-13: Implementar servicio, formulario, vista y plantilla de Reportes de Administración**
   - **Alcance:** `RF-10`, `RNF-3`, `RNF-4`, `Sección 6`
   - **Detalle:**
     - `pizzeria/servicios/reportes.py`: `generar_reporte_ventas(fecha_inicio, fecha_fin)` usando `timezone.localdate()` por defecto si no se envían fechas; valida `fecha_inicio <= fecha_fin`; filtra `estado == CERRADO` sobre `cerrado_en` en rango inclusivo `00:00`–`23:59` local; calcula `total_vendido`, `cantidad_comandas` y platos ordenados descendentemente por unidades vendidas (desempate por monto recaudado), excluyendo `0` ventas e incluyendo productos desactivados con ventas en el período, sin contar pedidos abiertos ni `ANULADO`.
     - `pizzeria/forms.py` (`FormularioFiltroReporte`), `pizzeria/vistas/administracion.py`, `templates/pizzeria/administracion/reportes.html`.
   - **Verificación:** Pruebas en `test_servicios.py` y `test_vistas.py` para día actual por defecto, rango de un solo día, rango invertido, cero resultados, desempates, desactivados y exclusión de anulados/abiertos.
 
-- [ ] **T-14: Suite integral E2E y auditoría final de calidad constitucional**
+- [x] **T-14: Suite integral E2E y auditoría final de calidad constitucional**
   - **Alcance:** `Sección 8` de `spec.md`, `constitution.md` (Principios 1–6)
   - **Detalle:**
     - `pizzeria/tests/test_flujo_e2e.py`: recorrido completo HTTP autenticado entre los 4 roles (`Administración` → `Mozo` → `Cocina` → `Mozo` → `Caja` → `Administración`), más prueba de cambio de precio en catálogo respetando pedidos abiertos/cerrados y revocación inmediata de sesión.

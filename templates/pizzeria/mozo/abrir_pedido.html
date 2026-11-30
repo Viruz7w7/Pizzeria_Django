@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Abrir pedido — {{ mesa.identificador }}{% endblock %}
+
+{% block contenido %}
+<div class="cabecera-seccion">
+    <h1>Abrir pedido — {{ mesa.identificador }}</h1>
+    <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Volver al tablero</a>
+</div>
+
+<section class="tarjeta">
+    <p class="campo-ayuda">Capacidad: {{ mesa.capacidad }} personas. Indica una cantidad entera mayor o igual a 1 en los productos que solicita la mesa.</p>
+
+    {% if productos_activos %}
+        <form method="post" class="formulario">
+            {% csrf_token %}
+
+            {% if formulario.non_field_errors %}
+                {{ formulario.non_field_errors }}
+            {% endif %}
+
+            <div class="tabla-contenedor">
+                <table class="tabla">
+                    <thead>
+                        <tr>
+                            <th>Producto disponible</th>
+                            <th>Precio unitario</th>
+                            <th>Cantidad</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for campo in formulario %}
+                            <tr>
+                                <td>{{ campo.field.producto.nombre }}</td>
+                                <td>S/ {{ campo.field.producto.precio|floatformat:2 }}</td>
+                                <td>
+                                    <div class="campo">
+                                        {{ campo }}
+                                        {% if campo.errors %}
+                                            {{ campo.errors }}
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="acciones-formulario">
+                <button type="submit" class="boton boton-primario">Registrar pedido</button>
+                <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Cancelar</a>
+            </div>
+        </form>
+    {% else %}
+        <p>No hay productos disponibles en la carta para abrir pedidos.</p>
+    {% endif %}
+</section>
+{% endblock %}

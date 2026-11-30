@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Cobrar Pedido #{{ pedido.pk }} — Pizzería{% endblock %}
+
+{% block contenido %}
+<div class="cabecera-seccion">
+    <h1>Cobrar Pedido #{{ pedido.pk }} — {{ pedido.mesa.identificador }}</h1>
+    <a href="{% url 'pizzeria:tablero_caja' %}" class="boton boton-secundario">Volver a Caja</a>
+</div>
+
+<section class="tarjeta">
+    <h2>Detalle de consumo</h2>
+    <p class="campo-ayuda">Atendido por: {{ pedido.mozo.username }} | Impuestos incluidos en el precio.</p>
+
+    <div class="tabla-contenedor">
+        <table class="tabla">
+            <thead>
+                <tr>
+                    <th>Plato</th>
+                    <th>Precio unitario</th>
+                    <th>Cantidad</th>
+                    <th>Subtotal</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for detalle in pedido.detalles.all %}
+                    <tr>
+                        <td>{{ detalle.nombre_producto }}</td>
+                        <td>S/ {{ detalle.precio_unitario|floatformat:2 }}</td>
+                        <td>{{ detalle.cantidad }}</td>
+                        <td>S/ {{ detalle.subtotal|floatformat:2 }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    <p><strong>Total a cobrar: S/ {{ pedido.total_actual|floatformat:2 }}</strong></p>
+</section>
+
+<section class="tarjeta tarjeta-centrada">
+    <h2>Registrar pago y cerrar cuenta</h2>
+    <form method="post" class="formulario">
+        {% csrf_token %}
+
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        {% for campo in formulario %}
+            <div class="campo">
+                {{ campo.label_tag }}
+                {{ campo }}
+                {% if campo.errors %}
+                    {{ campo.errors }}
+                {% endif %}
+            </div>
+        {% endfor %}
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-exito">Confirmar cobro y cerrar cuenta</button>
+            <a href="{% url 'pizzeria:tablero_caja' %}" class="boton boton-secundario">Cancelar</a>
+        </div>
+    </form>
+</section>
+{% endblock %}

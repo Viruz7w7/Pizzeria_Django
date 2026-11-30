@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Mesas y Pedidos — Pizzería{% endblock %}
+
+{% block contenido %}
+<div class="cabecera-seccion">
+    <h1>Tablero de mesas</h1>
+</div>
+
+<section class="rejilla-tarjetas">
+    {% for item in tarjetas_mesas %}
+        <article class="tarjeta">
+            <div class="cabecera-seccion">
+                <h2>{{ item.mesa.identificador }}</h2>
+                {% if item.mesa.estado_operativo == estado_libre %}
+                    <span class="insignia insignia-libre">Libre</span>
+                {% else %}
+                    <span class="insignia insignia-ocupada">Ocupada</span>
+                {% endif %}
+            </div>
+            <p class="campo-ayuda">Capacidad: {{ item.mesa.capacidad }} personas</p>
+
+            {% if item.pedido %}
+                <p>
+                    <strong>Pedido #{{ item.pedido.pk }}:</strong>
+                    <span class="insignia {% if item.pedido.estado == 'PENDIENTE' %}insignia-pendiente{% elif item.pedido.estado == 'EN_PREPARACION' %}insignia-preparacion{% elif item.pedido.estado == 'COMPLETADO' %}insignia-completado{% else %}insignia-entregado{% endif %}">
+                        {{ item.pedido.get_estado_display }}
+                    </span>
+                </p>
+                <p>Platos completados: {{ item.platos_completados }} / {{ item.total_platos }}</p>
+                <p><strong>Subtotal acumulado: S/ {{ item.subtotal|floatformat:2 }}</strong></p>
+                <div class="acciones-formulario">
+                    <a href="{% url 'pizzeria:detalle_pedido' item.pedido.pk %}" class="boton boton-primario">Gestionar pedido</a>
+                </div>
+            {% else %}
+                <p>Sin comanda activa.</p>
+                <div class="acciones-formulario">
+                    <a href="{% url 'pizzeria:abrir_pedido' item.mesa.pk %}" class="boton boton-exito">Abrir pedido</a>
+                </div>
+            {% endif %}
+        </article>
+    {% empty %}
+        <div class="tarjeta">
+            <p>No hay mesas activas registradas. Solicita a Administración habilitar mesas.</p>
+        </div>
+    {% endfor %}
+</section>
+{% endblock %}
