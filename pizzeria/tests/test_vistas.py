@@ -658,5 +658,276 @@ class VistasReportesTests(TestCase):
         )
 
 
+class FiltrosYOrdenamientoVistasMesasTests(TestCase):
+    """Pruebas HTTP de filtros, validaciones y ordenamiento en Gestión de Mesas (RF-2, RF-7)."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_fmesas',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_fmesas',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_fmesas',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_fmesas',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+
+        self.mesa_1 = crear_mesa(identificador='Mesa 1', capacidad=2)
+        self.terraza_sur = crear_mesa(identificador='Terraza Sur', capacidad=8)
+        self.terraza_norte = crear_mesa(identificador='Terraza Norte', capacidad=4)
+
+        abrir_pedido(
+            mesa_id=self.terraza_sur.pk,
+            mozo=self.mozo,
+            items=[{'producto_id': crear_producto(nombre='Pizza Base', precio=Decimal('25.00')).pk, 'cantidad': 1}],
+        )
+
+        Pedido.objects.create(
+            mesa=self.terraza_norte,
+            mozo=self.mozo,
+            estado=EstadoPedido.CERRADO,
+        )
+        self.terraza_norte.activa = False
+        self.terraza_norte.save(update_fields=['activa'])
+
+    def test_acceso_restringido_403_con_filtros_para_otros_roles(self):
+        for usuario in (self.mozo, self.cocina, self.caja):
+            self.client.force_login(usuario)
+            resp = self.client.get(
+                reverse('pizzeria:lista_mesas'),
+                data={'busqueda': 'Mesa', 'capacidad_min': '2', 'ordenar': 'capacidad'},
+            )
+            self.assertEqual(resp.status_code, 403)
+
+    def test_filtros_combinados_errores_y_ordenamiento_sin_paginacion(self):
+        self.client.force_login(self.admin)
+
+        # Combinación Y conservando valores y sin paginación
+        resp = self.client.get(
+            reverse('pizzeria:lista_mesas'),
+            data={
+                'busqueda': '  terraza ',
+                'estado_operativo': EstadoMesa.OCUPADA,
+                'disponibilidad': 'ACTIVA',
+                'capacidad_min': '4',
+                'capacidad_max': '8',
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Terraza Sur')
+        self.assertNotContains(resp, 'Terraza Norte')
+        self.assertNotContains(resp, 'Mesa 1')
+        self.assertContains(resp, 'Limpiar filtros')
+        self.assertNotContains(resp, 'Página 1 de')
+
+        # Extremos únicos de capacidad
+        resp_min = self.client.get(reverse('pizzeria:lista_mesas'), data={'capacidad_min': '4'})
+        self.assertContains(resp_min, 'Terraza Sur')
+        self.assertContains(resp_min, 'Terraza Norte')
+        self.assertNotContains(resp_min, 'Mesa 1')
+
+        resp_max = self.client.get(reverse('pizzeria:lista_mesas'), data={'capacidad_max': '4'})
+        self.assertContains(resp_max, 'Mesa 1')
+        self.assertContains(resp_max, 'Terraza Norte')
+        self.assertNotContains(resp_max, 'Terraza Sur')
+
+        # Solo espacios equivale a texto vacío
+        resp_espacios = self.client.get(reverse('pizzeria:lista_mesas'), data={'busqueda': '   '})
+        self.assertEqual(resp_espacios.status_code, 200)
+        self.assertContains(resp_espacios, 'Mesa 1')
+        self.assertContains(resp_espacios, 'Terraza Sur')
+        self.assertContains(resp_espacios, 'Terraza Norte')
+
+        # Sin coincidencias muestra aviso en español
+        resp_vacio = self.client.get(
+            reverse('pizzeria:lista_mesas'),
+            data={'busqueda': 'Balcon'},
+        )
+        self.assertContains(
+            resp_vacio,
+            'No se encontraron mesas que coincidan con los filtros aplicados.',
+        )
+
+        # Rango invertido, <= 0 y no entero rechazan mostrando error y sin resultados erróneos
+        resp_inv = self.client.get(
+            reverse('pizzeria:lista_mesas'),
+            data={'capacidad_min': '8', 'capacidad_max': '4'},
+        )
+        self.assertContains(resp_inv, 'La capacidad mínima no puede ser mayor que la capacidad máxima.')
+        self.assertNotContains(resp_inv, 'Terraza Sur')
+
+        resp_cero = self.client.get(
+            reverse('pizzeria:lista_mesas'),
+            data={'capacidad_min': '0'},
+        )
+        self.assertContains(resp_cero, 'La capacidad mínima debe ser mayor o igual a 1.')
+        self.assertNotContains(resp_cero, 'Mesa 1')
+
+        resp_dec = self.client.get(
+            reverse('pizzeria:lista_mesas'),
+            data={'capacidad_max': '2.5'},
+        )
+        self.assertContains(resp_dec, 'La capacidad máxima debe ser un número entero válido.')
+        self.assertNotContains(resp_dec, 'Mesa 1')
+
+        # Ordenamiento descendente por capacidad conservando filtro y sin ordenar Acciones
+        resp_ord = self.client.get(
+            reverse('pizzeria:lista_mesas'),
+            data={'disponibilidad': 'ACTIVA', 'ordenar': 'capacidad', 'direccion': 'desc'},
+        )
+        html = resp_ord.content.decode('utf-8')
+        self.assertLess(html.index('Terraza Sur'), html.index('Mesa 1'))
+        self.assertNotContains(resp_ord, 'Terraza Norte')
+        self.assertContains(resp_ord, '<th>Acciones</th>')
+
+
+class FiltrosYOrdenamientoVistasCartaTests(TestCase):
+    """Pruebas HTTP de filtros, validaciones y ordenamiento en Carta de Productos (RF-3, RF-7)."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_fcarta',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_fcarta',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_fcarta',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_fcarta',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+
+        self.bebida = crear_producto(nombre='Bebida Chica', precio=Decimal('8.00'))
+        self.americana = crear_producto(nombre='Pizza Americana', precio=Decimal('34.90'))
+        self.especial = crear_producto(
+            nombre='Pizza Especial',
+            precio=Decimal('45.00'),
+            activo=False,
+        )
+
+    def test_acceso_restringido_403_con_filtros_para_otros_roles(self):
+        for usuario in (self.mozo, self.cocina, self.caja):
+            self.client.force_login(usuario)
+            resp = self.client.get(
+                reverse('pizzeria:lista_carta'),
+                data={'busqueda': 'Pizza', 'precio_min': '10.00', 'ordenar': 'precio'},
+            )
+            self.assertEqual(resp.status_code, 403)
+
+    def test_filtros_combinados_errores_y_ordenamiento_sin_paginacion(self):
+        self.client.force_login(self.admin)
+
+        # Combinación Y sin paginación
+        resp = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={
+                'busqueda': '  pizza ',
+                'disponibilidad': 'ACTIVO',
+                'precio_min': '30.00',
+                'precio_max': '40.00',
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Pizza Americana')
+        self.assertContains(resp, 'S/ 34,90')
+        self.assertNotContains(resp, 'Pizza Especial')
+        self.assertNotContains(resp, 'Bebida Chica')
+        self.assertContains(resp, 'Limpiar filtros')
+        self.assertNotContains(resp, 'Página 1 de')
+
+        # Extremos únicos de precio
+        resp_min = self.client.get(reverse('pizzeria:lista_carta'), data={'precio_min': '34.90'})
+        self.assertContains(resp_min, 'Pizza Americana')
+        self.assertContains(resp_min, 'Pizza Especial')
+        self.assertNotContains(resp_min, 'Bebida Chica')
+
+        resp_max = self.client.get(reverse('pizzeria:lista_carta'), data={'precio_max': '34.90'})
+        self.assertContains(resp_max, 'Bebida Chica')
+        self.assertContains(resp_max, 'Pizza Americana')
+        self.assertNotContains(resp_max, 'Pizza Especial')
+
+        # Solo espacios equivale a texto vacío
+        resp_espacios = self.client.get(reverse('pizzeria:lista_carta'), data={'busqueda': '   '})
+        self.assertContains(resp_espacios, 'Bebida Chica')
+        self.assertContains(resp_espacios, 'Pizza Americana')
+        self.assertContains(resp_espacios, 'Pizza Especial')
+
+        # Sin coincidencias muestra aviso en español
+        resp_vacio = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={'busqueda': 'Tiramisu'},
+        )
+        self.assertContains(
+            resp_vacio,
+            'No se encontraron productos que coincidan con los filtros aplicados.',
+        )
+
+        # Precios inválidos (invertido, <= 0, >2 decimales y no numérico) bloquean resultados erróneos
+        resp_inv = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={'precio_min': '50.00', 'precio_max': '20.00'},
+        )
+        self.assertContains(resp_inv, 'El precio mínimo no puede ser mayor que el precio máximo.')
+        self.assertNotContains(resp_inv, 'Pizza Americana')
+
+        resp_cero = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={'precio_min': '0'},
+        )
+        self.assertContains(resp_cero, 'El precio mínimo debe ser mayor que cero.')
+        self.assertNotContains(resp_cero, 'Bebida Chica')
+
+        resp_neg = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={'precio_max': '-3.00'},
+        )
+        self.assertContains(resp_neg, 'El precio máximo debe ser mayor que cero.')
+        self.assertNotContains(resp_neg, 'Bebida Chica')
+
+        resp_dec = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={'precio_max': '12.345'},
+        )
+        self.assertContains(resp_dec, 'El precio máximo solo admite hasta 2 decimales.')
+        self.assertNotContains(resp_dec, 'Bebida Chica')
+
+        resp_txt = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={'precio_min': 'abc'},
+        )
+        self.assertContains(resp_txt, 'Ingresa un precio mínimo numérico válido.')
+        self.assertNotContains(resp_txt, 'Bebida Chica')
+
+        # Ordenamiento descendente por precio conservando filtro y sin ordenar Acciones
+        resp_ord = self.client.get(
+            reverse('pizzeria:lista_carta'),
+            data={'disponibilidad': 'ACTIVO', 'ordenar': 'precio', 'direccion': 'desc'},
+        )
+        html = resp_ord.content.decode('utf-8')
+        self.assertLess(html.index('Pizza Americana'), html.index('Bebida Chica'))
+        self.assertNotContains(resp_ord, 'Pizza Especial')
+        self.assertContains(resp_ord, '<th>Acciones</th>')
+
+
 
 

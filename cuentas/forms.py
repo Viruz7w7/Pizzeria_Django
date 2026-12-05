@@ -1,5 +1,7 @@
 from django import forms
 
+from Pizzeria_django.utilidades import normalizar_busqueda
+
 from .models import RolUsuario
 from .servicios import LONGITUD_MINIMA_CONTRASENA
 
@@ -144,3 +146,34 @@ class FormularioRestablecerContrasena(forms.Form):
         return _validar_coincidencia_contrasenas(
             datos, 'nueva_contrasena', 'confirmar_contrasena'
         )
+
+
+class FormularioFiltroUsuarios(forms.Form):
+    """Formulario GET para filtrar cuentas de usuario por nombre parcial, rol y estado."""
+
+    busqueda = forms.CharField(
+        label='Nombre de usuario',
+        max_length=150,
+        required=False,
+        widget=forms.TextInput(attrs={'placeholder': 'Buscar por usuario...'}),
+    )
+    rol = forms.ChoiceField(
+        label='Rol',
+        required=False,
+        choices=[('', 'Todos los roles')] + list(RolUsuario.choices),
+        error_messages={'invalid_choice': 'Debes seleccionar un rol válido.'},
+    )
+    estado = forms.ChoiceField(
+        label='Estado',
+        required=False,
+        choices=[
+            ('', 'Todos los estados'),
+            ('ACTIVO', 'Activo'),
+            ('DESACTIVADO', 'Desactivado'),
+        ],
+        error_messages={'invalid_choice': 'El estado seleccionado no es válido.'},
+    )
+
+    def clean_busqueda(self):
+        return normalizar_busqueda(self.cleaned_data.get('busqueda', ''))
+

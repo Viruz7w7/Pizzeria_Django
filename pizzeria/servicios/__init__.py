@@ -1,6 +1,11 @@
-from .carta import crear_producto, editar_producto, retirar_o_eliminar_producto
+from .carta import (
+    crear_producto,
+    editar_producto,
+    listar_productos_filtrados,
+    retirar_o_eliminar_producto,
+)
 from .excepciones import ErrorReglaNegocio
-from .mesas import crear_mesa, editar_mesa, retirar_o_eliminar_mesa
+from .mesas import crear_mesa, editar_mesa, listar_mesas_filtradas, retirar_o_eliminar_mesa
 from .pedidos import (
     abrir_pedido,
     agregar_platos,
@@ -32,6 +37,8 @@ __all__ = [
     'editar_producto',
     'generar_reporte_ventas',
     'iniciar_preparacion_plato',
+    'listar_mesas_filtradas',
+    'listar_productos_filtrados',
     'marcar_entregado',
     'obtener_pedidos_caja',
     'obtener_pedidos_cocina',

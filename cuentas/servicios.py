@@ -2,9 +2,17 @@ from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
 from django.urls import NoReverseMatch, reverse
 
+from Pizzeria_django.utilidades import normalizar_busqueda, resolver_orden
+
 from .models import PerfilUsuario, RolUsuario
 
 LONGITUD_MINIMA_CONTRASENA = 8
+
+COLUMNAS_ORDEN_USUARIOS = {
+    'usuario': 'username',
+    'rol': 'perfil__rol',
+    'estado': 'is_active',
+}
 
 RUTAS_INICIO_POR_ROL = {
     RolUsuario.ADMINISTRACION: 'cuentas:lista_usuarios',
@@ -198,3 +206,38 @@ def obtener_ruta_inicio_por_rol(usuario: User) -> str:
         return reverse(nombre_ruta)
     except NoReverseMatch:
         return reverse('cuentas:panel_inicio')
+
+
+def listar_usuarios_filtrados(
+    *,
+    busqueda: str = '',
+    rol: str = '',
+    estado: str = '',
+    ordenar: str = 'usuario',
+    direccion: str = 'asc',
+):
+    """Filtra y ordena cuentas de usuario con rol asignado mediante lógica Y."""
+    consulta = User.objects.select_related('perfil').filter(perfil__isnull=False)
+
+    busqueda_limpia = normalizar_busqueda(busqueda)
+    if busqueda_limpia:
+        consulta = consulta.filter(username__icontains=busqueda_limpia)
+
+    if rol:
+        if rol not in RolUsuario.values:
+            raise ErrorReglaNegocio('Debes seleccionar un rol válido.')
+        consulta = consulta.filter(perfil__rol=rol)
+
+    if estado:
+        if estado not in ('ACTIVO', 'DESACTIVADO'):
+            raise ErrorReglaNegocio('El estado de cuenta seleccionado no es válido.')
+        consulta = consulta.filter(is_active=(estado == 'ACTIVO'))
+
+    criterios_orden, orden_activo, direccion_activa = resolver_orden(
+        ordenar=ordenar,
+        direccion=direccion,
+        columnas_validas=COLUMNAS_ORDEN_USUARIOS,
+        orden_defecto=('username', 'id'),
+    )
+    return consulta.order_by(*criterios_orden), orden_activo, direccion_activa
+

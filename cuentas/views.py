@@ -10,6 +10,7 @@ from .decoradores import requiere_rol
 from .forms import (
     FormularioCrearUsuario,
     FormularioEditarUsuario,
+    FormularioFiltroUsuarios,
     FormularioInicioSesion,
     FormularioRestablecerContrasena,
 )
@@ -19,6 +20,7 @@ from .servicios import (
     cambiar_estado_usuario,
     crear_usuario,
     editar_usuario,
+    listar_usuarios_filtrados,
     obtener_ruta_inicio_por_rol,
     restablecer_contrasena,
 )
@@ -88,13 +90,50 @@ def panel_inicio(request):
 
 @requiere_rol(RolUsuario.ADMINISTRACION)
 def lista_usuarios(request):
-    """Lista todas las cuentas con perfil de rol para Administración."""
-    usuarios = (
-        User.objects.select_related('perfil')
-        .filter(perfil__isnull=False)
-        .order_by('username')
+    """Lista, filtra y ordena dinámicamente las cuentas con perfil para Administración."""
+    ordenar = request.GET.get('ordenar', 'usuario')
+    direccion = request.GET.get('direccion', 'asc')
+    formulario = FormularioFiltroUsuarios(request.GET or None)
+    hay_filtros_activos = False
+    orden_activo = 'usuario'
+    direccion_activa = 'asc'
+
+    if request.GET:
+        if formulario.is_valid():
+            datos = formulario.cleaned_data
+            hay_filtros_activos = any(
+                (datos.get('busqueda'), datos.get('rol'), datos.get('estado'))
+            )
+            try:
+                usuarios, orden_activo, direccion_activa = listar_usuarios_filtrados(
+                    busqueda=datos.get('busqueda', ''),
+                    rol=datos.get('rol', ''),
+                    estado=datos.get('estado', ''),
+                    ordenar=ordenar,
+                    direccion=direccion,
+                )
+            except ErrorReglaNegocio as error:
+                formulario.add_error(None, str(error))
+                usuarios = User.objects.none()
+        else:
+            usuarios = User.objects.none()
+    else:
+        usuarios, orden_activo, direccion_activa = listar_usuarios_filtrados(
+            ordenar=ordenar,
+            direccion=direccion,
+        )
+
+    return render(
+        request,
+        'cuentas/usuarios/lista.html',
+        {
+            'usuarios': usuarios,
+            'formulario': formulario,
+            'hay_filtros_activos': hay_filtros_activos,
+            'orden_actual': orden_activo or 'usuario',
+            'direccion_actual': direccion_activa,
+        },
     )
-    return render(request, 'cuentas/usuarios/lista.html', {'usuarios': usuarios})
 
 
 @requiere_rol(RolUsuario.ADMINISTRACION)

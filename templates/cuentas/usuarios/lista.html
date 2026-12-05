@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load filtros_tags %}
 
 {% block titulo %}Gestión de Usuarios — Pizzería{% endblock %}
 
@@ -9,13 +10,50 @@
 </div>
 
 <section class="tarjeta">
+    <form method="get" class="barra-filtros">
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        <div class="rejilla-filtros">
+            {% for campo in formulario %}
+                <div class="campo">
+                    {{ campo.label_tag }}
+                    {{ campo }}
+                    {% if campo.errors %}
+                        {{ campo.errors }}
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-primario">Filtrar</button>
+            <a href="{% url 'cuentas:lista_usuarios' %}" class="boton boton-secundario">Limpiar filtros</a>
+        </div>
+    </form>
+</section>
+
+<section class="tarjeta">
     <div class="tabla-contenedor">
         <table class="tabla">
             <thead>
                 <tr>
-                    <th>Usuario</th>
-                    <th>Rol</th>
-                    <th>Estado</th>
+                    <th>
+                        <a href="{% url_ordenamiento 'usuario' orden_actual direccion_actual %}" class="enlace-orden">
+                            Usuario{% indicador_orden 'usuario' orden_actual direccion_actual %}
+                        </a>
+                    </th>
+                    <th>
+                        <a href="{% url_ordenamiento 'rol' orden_actual direccion_actual %}" class="enlace-orden">
+                            Rol{% indicador_orden 'rol' orden_actual direccion_actual %}
+                        </a>
+                    </th>
+                    <th>
+                        <a href="{% url_ordenamiento 'estado' orden_actual direccion_actual %}" class="enlace-orden">
+                            Estado{% indicador_orden 'estado' orden_actual direccion_actual %}
+                        </a>
+                    </th>
                     <th>Acciones</th>
                 </tr>
             </thead>
@@ -46,7 +84,13 @@
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="4">No hay usuarios registrados.</td>
+                        <td colspan="4">
+                            {% if hay_filtros_activos %}
+                                No se encontraron usuarios que coincidan con los filtros aplicados.
+                            {% else %}
+                                No hay usuarios registrados.
+                            {% endif %}
+                        </td>
                     </tr>
                 {% endfor %}
             </tbody>

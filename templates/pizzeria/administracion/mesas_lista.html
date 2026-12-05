@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load filtros_tags %}
 
 {% block titulo %}Gestión de Mesas — Pizzería{% endblock %}
 
@@ -9,14 +10,60 @@
 </div>
 
 <section class="tarjeta">
+    <form method="get" class="barra-filtros">
+        {% if orden_actual %}
+            <input type="hidden" name="ordenar" value="{{ orden_actual }}">
+            <input type="hidden" name="direccion" value="{{ direccion_actual }}">
+        {% endif %}
+
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        <div class="rejilla-filtros">
+            {% for campo in formulario %}
+                <div class="campo">
+                    {{ campo.label_tag }}
+                    {{ campo }}
+                    {% if campo.errors %}
+                        {{ campo.errors }}
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-primario">Filtrar</button>
+            <a href="{% url 'pizzeria:lista_mesas' %}" class="boton boton-secundario">Limpiar filtros</a>
+        </div>
+    </form>
+</section>
+
+<section class="tarjeta">
     <div class="tabla-contenedor">
         <table class="tabla">
             <thead>
                 <tr>
-                    <th>Identificador</th>
-                    <th>Capacidad</th>
-                    <th>Estado operativo</th>
-                    <th>Disponibilidad</th>
+                    <th>
+                        <a href="{% url_ordenamiento 'identificador' orden_actual direccion_actual %}" class="enlace-orden">
+                            Identificador{% indicador_orden 'identificador' orden_actual direccion_actual %}
+                        </a>
+                    </th>
+                    <th>
+                        <a href="{% url_ordenamiento 'capacidad' orden_actual direccion_actual %}" class="enlace-orden">
+                            Capacidad{% indicador_orden 'capacidad' orden_actual direccion_actual %}
+                        </a>
+                    </th>
+                    <th>
+                        <a href="{% url_ordenamiento 'estado_operativo' orden_actual direccion_actual %}" class="enlace-orden">
+                            Estado operativo{% indicador_orden 'estado_operativo' orden_actual direccion_actual %}
+                        </a>
+                    </th>
+                    <th>
+                        <a href="{% url_ordenamiento 'activa' orden_actual direccion_actual %}" class="enlace-orden">
+                            Disponibilidad{% indicador_orden 'activa' orden_actual direccion_actual %}
+                        </a>
+                    </th>
                     <th>Acciones</th>
                 </tr>
             </thead>
@@ -55,7 +102,15 @@
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="5">No hay mesas registradas.</td>
+                        <td colspan="5">
+                            {% if formulario.errors %}
+                                No se pudieron filtrar las mesas. Corrige los errores indicados.
+                            {% elif hay_filtros_activos %}
+                                No se encontraron mesas que coincidan con los filtros aplicados.
+                            {% else %}
+                                No hay mesas registradas.
+                            {% endif %}
+                        </td>
                     </tr>
                 {% endfor %}
             </tbody>

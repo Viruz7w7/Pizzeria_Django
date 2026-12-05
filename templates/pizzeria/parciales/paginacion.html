@@ -1,0 +1,31 @@
+{% load filtros_tags %}
+{% if pagina_obj %}
+    <div class="paginacion-contenedor">
+        <p class="campo-ayuda paginacion-resumen">
+            Página {{ pagina_obj.number }} de {{ pagina_obj.paginator.num_pages }}
+            ({{ pagina_obj.paginator.count }} registro{{ pagina_obj.paginator.count|pluralize:"s" }} en total)
+        </p>
+
+        {% if pagina_obj.has_other_pages %}
+            <nav class="paginacion" aria-label="Paginación de resultados">
+                {% if pagina_obj.has_previous %}
+                    <a href="?{% query_actualizado pagina=pagina_obj.previous_page_number %}" class="pagina-enlace">Anterior</a>
+                {% endif %}
+
+                {% for num in pagina_obj.paginator.get_elided_page_range %}
+                    {% if num == pagina_obj.paginator.ELLIPSIS %}
+                        <span class="pagina-ellipsis">…</span>
+                    {% elif num == pagina_obj.number %}
+                        <span class="pagina-actual" aria-current="page">{{ num }}</span>
+                    {% else %}
+                        <a href="?{% query_actualizado pagina=num %}" class="pagina-enlace">{{ num }}</a>
+                    {% endif %}
+                {% endfor %}
+
+                {% if pagina_obj.has_next %}
+                    <a href="?{% query_actualizado pagina=pagina_obj.next_page_number %}" class="pagina-enlace">Siguiente</a>
+                {% endif %}
+            </nav>
+        {% endif %}
+    </div>
+{% endif %}

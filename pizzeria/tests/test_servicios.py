@@ -36,6 +36,8 @@ from pizzeria.servicios import (
     quitar_plato,
     retirar_o_eliminar_mesa,
     retirar_o_eliminar_producto,
+    listar_mesas_filtradas,
+    listar_productos_filtrados,
 )
 
 
@@ -845,6 +847,239 @@ class ServiciosReportesTests(TestCase):
         # Rango invertido
         with self.assertRaises(ErrorReglaNegocio):
             generar_reporte_ventas(fecha_inicio=hoy, fecha_fin=hoy - timedelta(days=1))
+
+
+class FiltrosYOrdenamientoMesasTests(TestCase):
+    """Pruebas unitarias para filtrado y ordenamiento dinámico de mesas (RF-2, RF-7)."""
+
+    def setUp(self):
+        self.mozo = User.objects.create_user(username='mozo_filtro_mesas', password='password123')
+        self.mesa_1 = crear_mesa(identificador='Mesa 1', capacidad=2)
+        self.salon_vip = crear_mesa(identificador='Salón VIP', capacidad=8)
+        self.terraza_sur = crear_mesa(identificador='Terraza Sur', capacidad=6)
+        self.terraza_norte = crear_mesa(identificador='Terraza Norte', capacidad=4)
+
+        # Terraza Sur ocupada con pedido abierto
+        Pedido.objects.create(
+            mesa=self.terraza_sur,
+            mozo=self.mozo,
+            estado=EstadoPedido.PENDIENTE,
+        )
+        self.terraza_sur.estado_operativo = EstadoMesa.OCUPADA
+        self.terraza_sur.save(update_fields=['estado_operativo'])
+
+        # Terraza Norte desactivada conservando historial cerrado
+        Pedido.objects.create(
+            mesa=self.terraza_norte,
+            mozo=self.mozo,
+            estado=EstadoPedido.CERRADO,
+        )
+        retirar_o_eliminar_mesa(mesa_id=self.terraza_norte.pk)
+
+    def test_orden_defecto_busqueda_parcial_espacios_y_combinacion_y(self):
+        defecto, orden, direccion = listar_mesas_filtradas()
+        self.assertEqual(orden, '')
+        self.assertEqual(direccion, 'asc')
+        self.assertEqual(
+            [m.identificador for m in defecto],
+            ['Mesa 1', 'Salón VIP', 'Terraza Sur', 'Terraza Norte'],
+        )
+
+        # Solo espacios equivale a no filtrar
+        solo_espacios, _, _ = listar_mesas_filtradas(busqueda='    ')
+        self.assertEqual(solo_espacios.count(), 4)
+
+        # Búsqueda parcial con mayúsculas, espacios múltiples y tildes
+        coincidencia_espacios, _, _ = listar_mesas_filtradas(busqueda='  TERRAZA   sur ')
+        self.assertEqual([m.identificador for m in coincidencia_espacios], ['Terraza Sur'])
+
+        coincidencia_tilde, _, _ = listar_mesas_filtradas(busqueda=' SALÓN ')
+        self.assertEqual([m.identificador for m in coincidencia_tilde], ['Salón VIP'])
+
+        # Lógica Y combinando los 5 filtros
+        combinado, _, _ = listar_mesas_filtradas(
+            busqueda='terraza',
+            estado_operativo=EstadoMesa.LIBRE,
+            disponibilidad='DESACTIVADA',
+            capacidad_min=4,
+            capacidad_max=6,
+        )
+        self.assertEqual([m.identificador for m in combinado], ['Terraza Norte'])
+
+        # Extremos únicos de capacidad
+        solo_min, _, _ = listar_mesas_filtradas(capacidad_min=6)
+        self.assertEqual(
+            {m.identificador for m in solo_min},
+            {'Salón VIP', 'Terraza Sur'},
+        )
+        solo_max, _, _ = listar_mesas_filtradas(capacidad_max=4)
+        self.assertEqual(
+            {m.identificador for m in solo_max},
+            {'Mesa 1', 'Terraza Norte'},
+        )
+
+    def test_validaciones_rango_capacidad_estados_y_ordenamiento_seguro(self):
+        with self.assertRaises(ErrorReglaNegocio):
+            listar_mesas_filtradas(capacidad_min=6, capacidad_max=4)
+
+        for invalido in (0, -1, 2.5, '2.5', 'abc', True):
+            with self.assertRaises(ErrorReglaNegocio):
+                listar_mesas_filtradas(capacidad_min=invalido)
+            with self.assertRaises(ErrorReglaNegocio):
+                listar_mesas_filtradas(capacidad_max=invalido)
+
+        with self.assertRaises(ErrorReglaNegocio):
+            listar_mesas_filtradas(estado_operativo='RESERVADA')
+        with self.assertRaises(ErrorReglaNegocio):
+            listar_mesas_filtradas(disponibilidad='SUSPENDIDA')
+
+        por_cap_desc, orden_ok, dir_ok = listar_mesas_filtradas(
+            ordenar='capacidad',
+            direccion='desc',
+        )
+        self.assertEqual((orden_ok, dir_ok), ('capacidad', 'desc'))
+        self.assertEqual(
+            [m.capacidad for m in por_cap_desc],
+            [8, 6, 4, 2],
+        )
+
+        por_id_desc, _, _ = listar_mesas_filtradas(ordenar='identificador', direccion='desc')
+        self.assertEqual(
+            [m.identificador for m in por_id_desc],
+            ['Terraza Sur', 'Terraza Norte', 'Salón VIP', 'Mesa 1'],
+        )
+
+        por_est_desc, _, _ = listar_mesas_filtradas(ordenar='estado_operativo', direccion='desc')
+        self.assertEqual(por_est_desc.first().identificador, 'Terraza Sur')
+
+        por_act_asc, _, _ = listar_mesas_filtradas(ordenar='activa', direccion='asc')
+        self.assertEqual(por_act_asc.first().identificador, 'Terraza Norte')
+
+        # Columna fuera de lista blanca regresa al orden por defecto
+        seguro, orden_inv, _ = listar_mesas_filtradas(ordenar='creada_en; DROP TABLE')
+        self.assertEqual(orden_inv, '')
+        self.assertEqual(
+            [m.identificador for m in seguro],
+            ['Mesa 1', 'Salón VIP', 'Terraza Sur', 'Terraza Norte'],
+        )
+
+
+class FiltrosYOrdenamientoCartaTests(TestCase):
+    """Pruebas unitarias para filtrado y ordenamiento dinámico en la carta (RF-3, RF-7)."""
+
+    def setUp(self):
+        self.mozo = User.objects.create_user(username='mozo_filtro_carta', password='password123')
+        self.mesa = crear_mesa(identificador='Mesa FC', capacidad=4)
+        self.americana = crear_producto(nombre='Pizza Americana', precio=Decimal('34.90'))
+        self.jamon = crear_producto(nombre='Pizza Jamón', precio=Decimal('39.50'))
+        self.bebida = crear_producto(nombre='Bebida Chica', precio=Decimal('8.00'))
+        self.hawaiana = crear_producto(
+            nombre='Pizza Hawaiana',
+            precio=Decimal('32.00'),
+            activo=False,
+        )
+        pedido = Pedido.objects.create(mesa=self.mesa, mozo=self.mozo, estado=EstadoPedido.CERRADO)
+        DetallePedido.objects.create(
+            pedido=pedido,
+            producto=self.jamon,
+            nombre_producto=self.jamon.nombre,
+            precio_unitario=self.jamon.precio,
+            cantidad=1,
+        )
+
+    def test_orden_defecto_busqueda_espacios_rangos_y_combinacion_y(self):
+        defecto, orden, direccion = listar_productos_filtrados()
+        self.assertEqual(orden, '')
+        self.assertEqual(direccion, 'asc')
+        lista_defecto = list(defecto)
+        self.assertEqual(
+            [p.nombre for p in lista_defecto],
+            ['Bebida Chica', 'Pizza Americana', 'Pizza Jamón', 'Pizza Hawaiana'],
+        )
+        self.assertTrue(next(p for p in lista_defecto if p.pk == self.jamon.pk).tiene_pedidos)
+        self.assertFalse(next(p for p in lista_defecto if p.pk == self.americana.pk).tiene_pedidos)
+
+        # Solo espacios equivale a no filtrar
+        solo_espacios, _, _ = listar_productos_filtrados(busqueda='    ')
+        self.assertEqual(solo_espacios.count(), 4)
+
+        # Búsqueda parcial con mayúsculas, espacios múltiples y tildes
+        por_espacios, _, _ = listar_productos_filtrados(busqueda='  PIZZA   americana ')
+        self.assertEqual([p.nombre for p in por_espacios], ['Pizza Americana'])
+
+        por_tilde, _, _ = listar_productos_filtrados(busqueda=' JAMÓN ')
+        self.assertEqual([p.nombre for p in por_tilde], ['Pizza Jamón'])
+
+        # Lógica Y
+        combinado, _, _ = listar_productos_filtrados(
+            busqueda='pizza',
+            disponibilidad='ACTIVO',
+            precio_min=Decimal('35.00'),
+            precio_max=Decimal('40.00'),
+        )
+        self.assertEqual([p.nombre for p in combinado], ['Pizza Jamón'])
+
+        desactivados, _, _ = listar_productos_filtrados(disponibilidad='DESACTIVADO')
+        self.assertEqual([p.nombre for p in desactivados], ['Pizza Hawaiana'])
+
+        # Extremos únicos de precio
+        solo_min, _, _ = listar_productos_filtrados(precio_min=Decimal('35.00'))
+        self.assertEqual([p.nombre for p in solo_min], ['Pizza Jamón'])
+
+        solo_max, _, _ = listar_productos_filtrados(precio_max=Decimal('34.90'))
+        self.assertEqual(
+            {p.nombre for p in solo_max},
+            {'Bebida Chica', 'Pizza Americana', 'Pizza Hawaiana'},
+        )
+
+    def test_validaciones_precio_disponibilidad_y_ordenamiento_seguro(self):
+        with self.assertRaises(ErrorReglaNegocio):
+            listar_productos_filtrados(
+                precio_min=Decimal('40.00'),
+                precio_max=Decimal('20.00'),
+            )
+
+        for invalido in (
+            Decimal('0.00'),
+            Decimal('-5.00'),
+            Decimal('12.345'),
+            15.5,
+            True,
+            'abc',
+        ):
+            with self.assertRaises(ErrorReglaNegocio):
+                listar_productos_filtrados(precio_min=invalido)
+            with self.assertRaises(ErrorReglaNegocio):
+                listar_productos_filtrados(precio_max=invalido)
+
+        with self.assertRaises(ErrorReglaNegocio):
+            listar_productos_filtrados(disponibilidad='PENDIENTE')
+
+        por_precio_desc, orden_ok, dir_ok = listar_productos_filtrados(
+            ordenar='precio',
+            direccion='desc',
+        )
+        self.assertEqual((orden_ok, dir_ok), ('precio', 'desc'))
+        self.assertEqual(
+            [p.nombre for p in por_precio_desc],
+            ['Pizza Jamón', 'Pizza Americana', 'Pizza Hawaiana', 'Bebida Chica'],
+        )
+
+        por_nombre_desc, _, _ = listar_productos_filtrados(ordenar='nombre', direccion='desc')
+        self.assertEqual(
+            [p.nombre for p in por_nombre_desc],
+            ['Pizza Jamón', 'Pizza Hawaiana', 'Pizza Americana', 'Bebida Chica'],
+        )
+
+        por_activo_asc, _, _ = listar_productos_filtrados(ordenar='activo', direccion='asc')
+        self.assertEqual(por_activo_asc.first().nombre, 'Pizza Hawaiana')
+
+        seguro, orden_inv, _ = listar_productos_filtrados(ordenar='creado_en; DROP TABLE')
+        self.assertEqual(orden_inv, '')
+        self.assertEqual(
+            [p.nombre for p in seguro],
+            ['Bebida Chica', 'Pizza Americana', 'Pizza Jamón', 'Pizza Hawaiana'],
+        )
 
 
 

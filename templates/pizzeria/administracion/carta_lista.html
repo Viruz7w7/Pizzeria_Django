@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load filtros_tags %}
 
 {% block titulo %}Carta de Productos — Pizzería{% endblock %}
 
@@ -9,13 +10,55 @@
 </div>
 
 <section class="tarjeta">
+    <form method="get" class="barra-filtros">
+        {% if orden_actual %}
+            <input type="hidden" name="ordenar" value="{{ orden_actual }}">
+            <input type="hidden" name="direccion" value="{{ direccion_actual }}">
+        {% endif %}
+
+        {% if formulario.non_field_errors %}
+            {{ formulario.non_field_errors }}
+        {% endif %}
+
+        <div class="rejilla-filtros">
+            {% for campo in formulario %}
+                <div class="campo">
+                    {{ campo.label_tag }}
+                    {{ campo }}
+                    {% if campo.errors %}
+                        {{ campo.errors }}
+                    {% endif %}
+                </div>
+            {% endfor %}
+        </div>
+
+        <div class="acciones-formulario">
+            <button type="submit" class="boton boton-primario">Filtrar</button>
+            <a href="{% url 'pizzeria:lista_carta' %}" class="boton boton-secundario">Limpiar filtros</a>
+        </div>
+    </form>
+</section>
+
+<section class="tarjeta">
     <div class="tabla-contenedor">
         <table class="tabla">
             <thead>
                 <tr>
-                    <th>Producto</th>
-                    <th>Precio unitario</th>
-                    <th>Disponibilidad</th>
+                    <th>
+                        <a href="{% url_ordenamiento 'nombre' orden_actual direccion_actual %}" class="enlace-orden">
+                            Producto{% indicador_orden 'nombre' orden_actual direccion_actual %}
+                        </a>
+                    </th>
+                    <th>
+                        <a href="{% url_ordenamiento 'precio' orden_actual direccion_actual %}" class="enlace-orden">
+                            Precio unitario{% indicador_orden 'precio' orden_actual direccion_actual %}
+                        </a>
+                    </th>
+                    <th>
+                        <a href="{% url_ordenamiento 'activo' orden_actual direccion_actual %}" class="enlace-orden">
+                            Disponibilidad{% indicador_orden 'activo' orden_actual direccion_actual %}
+                        </a>
+                    </th>
                     <th>Acciones</th>
                 </tr>
             </thead>
@@ -47,7 +90,15 @@
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="4">No hay productos registrados en la carta.</td>
+                        <td colspan="4">
+                            {% if formulario.errors %}
+                                No se pudieron filtrar los productos. Corrige los errores indicados.
+                            {% elif hay_filtros_activos %}
+                                No se encontraron productos que coincidan con los filtros aplicados.
+                            {% else %}
+                                No hay productos registrados en la carta.
+                            {% endif %}
+                        </td>
                     </tr>
                 {% endfor %}
             </tbody>

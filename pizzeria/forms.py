@@ -2,7 +2,8 @@ from decimal import Decimal
 
 from django import forms
 
-from pizzeria.models import MetodoPago, Producto
+from Pizzeria_django.utilidades import normalizar_busqueda
+from pizzeria.models import EstadoMesa, MetodoPago, Producto
 
 
 class FormularioMesa(forms.Form):
@@ -205,6 +206,138 @@ class FormularioFiltroReporte(forms.Form):
         if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
             raise forms.ValidationError(
                 'La fecha inicial no puede ser posterior a la fecha final.'
+            )
+        return datos
+
+
+class FormularioFiltroMesas(forms.Form):
+    """Formulario GET para filtrar mesas por identificador, estado, disponibilidad y capacidad."""
+
+    busqueda = forms.CharField(
+        label='Identificador',
+        max_length=60,
+        required=False,
+        widget=forms.TextInput(attrs={'placeholder': 'Buscar por identificador...'}),
+    )
+    estado_operativo = forms.ChoiceField(
+        label='Estado operativo',
+        required=False,
+        choices=[('', 'Todos los estados')] + list(EstadoMesa.choices),
+        error_messages={'invalid_choice': 'El estado operativo seleccionado no es válido.'},
+    )
+    disponibilidad = forms.ChoiceField(
+        label='Disponibilidad',
+        required=False,
+        choices=[
+            ('', 'Todas'),
+            ('ACTIVA', 'Activa'),
+            ('DESACTIVADA', 'Desactivada'),
+        ],
+        error_messages={'invalid_choice': 'La disponibilidad seleccionada no es válida.'},
+    )
+    capacidad_min = forms.IntegerField(
+        label='Capacidad mínima',
+        required=False,
+        min_value=1,
+        widget=forms.NumberInput(attrs={'min': 1, 'step': 1, 'placeholder': 'Mín.'}),
+        error_messages={
+            'invalid': 'La capacidad mínima debe ser un número entero válido.',
+            'min_value': 'La capacidad mínima debe ser mayor o igual a 1.',
+        },
+    )
+    capacidad_max = forms.IntegerField(
+        label='Capacidad máxima',
+        required=False,
+        min_value=1,
+        widget=forms.NumberInput(attrs={'min': 1, 'step': 1, 'placeholder': 'Máx.'}),
+        error_messages={
+            'invalid': 'La capacidad máxima debe ser un número entero válido.',
+            'min_value': 'La capacidad máxima debe ser mayor o igual a 1.',
+        },
+    )
+
+    def clean_busqueda(self):
+        return normalizar_busqueda(self.cleaned_data.get('busqueda', ''))
+
+    def clean(self):
+        datos = super().clean()
+        capacidad_min = datos.get('capacidad_min')
+        capacidad_max = datos.get('capacidad_max')
+        if (
+            capacidad_min is not None
+            and capacidad_max is not None
+            and capacidad_min > capacidad_max
+        ):
+            raise forms.ValidationError(
+                'La capacidad mínima no puede ser mayor que la capacidad máxima.'
+            )
+        return datos
+
+
+class FormularioFiltroCarta(forms.Form):
+    """Formulario GET para filtrar productos de carta por nombre, disponibilidad y precio."""
+
+    busqueda = forms.CharField(
+        label='Producto',
+        max_length=120,
+        required=False,
+        widget=forms.TextInput(attrs={'placeholder': 'Buscar por nombre...'}),
+    )
+    disponibilidad = forms.ChoiceField(
+        label='Disponibilidad',
+        required=False,
+        choices=[
+            ('', 'Todas'),
+            ('ACTIVO', 'Disponible'),
+            ('DESACTIVADO', 'Desactivado'),
+        ],
+        error_messages={'invalid_choice': 'La disponibilidad seleccionada no es válida.'},
+    )
+    precio_min = forms.DecimalField(
+        label='Precio mínimo (S/)',
+        required=False,
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+        widget=forms.NumberInput(attrs={'min': '0.01', 'step': '0.01', 'placeholder': 'Mín.'}),
+        error_messages={
+            'invalid': 'Ingresa un precio mínimo numérico válido.',
+            'min_value': 'El precio mínimo debe ser mayor que cero.',
+            'max_digits': 'El precio mínimo no puede tener más de 8 dígitos en total.',
+            'max_decimal_places': 'El precio mínimo solo admite hasta 2 decimales.',
+            'max_whole_digits': 'El precio mínimo no puede superar los 6 dígitos enteros.',
+        },
+    )
+    precio_max = forms.DecimalField(
+        label='Precio máximo (S/)',
+        required=False,
+        max_digits=8,
+        decimal_places=2,
+        min_value=Decimal('0.01'),
+        widget=forms.NumberInput(attrs={'min': '0.01', 'step': '0.01', 'placeholder': 'Máx.'}),
+        error_messages={
+            'invalid': 'Ingresa un precio máximo numérico válido.',
+            'min_value': 'El precio máximo debe ser mayor que cero.',
+            'max_digits': 'El precio máximo no puede tener más de 8 dígitos en total.',
+            'max_decimal_places': 'El precio máximo solo admite hasta 2 decimales.',
+            'max_whole_digits': 'El precio máximo no puede superar los 6 dígitos enteros.',
+        },
+    )
+
+    def clean_busqueda(self):
+        return normalizar_busqueda(self.cleaned_data.get('busqueda', ''))
+
+    def clean(self):
+        datos = super().clean()
+        precio_min = datos.get('precio_min')
+        precio_max = datos.get('precio_max')
+        if (
+            precio_min is not None
+            and precio_max is not None
+            and precio_min > precio_max
+        ):
+            raise forms.ValidationError(
+                'El precio mínimo no puede ser mayor que el precio máximo.'
             )
         return datos
 

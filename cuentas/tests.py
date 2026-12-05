@@ -14,6 +14,7 @@ from .servicios import (
     cambiar_estado_usuario,
     crear_usuario,
     editar_usuario,
+    listar_usuarios_filtrados,
     restablecer_contrasena,
 )
 
@@ -403,4 +404,125 @@ class VistasYMiddlewareCuentasTests(TestCase):
         self.assertContains(resp_autodesactivar, 'No puedes desactivar tu propia cuenta')
         self.admin.refresh_from_db()
         self.assertTrue(self.admin.is_active)
+
+
+class FiltrosYOrdenamientoUsuariosTests(TestCase):
+    """Pruebas unitarias y HTTP para filtrado y ordenamiento dinámico en Usuarios (RF-1, RF-7)."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_f',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo_ana = crear_usuario(
+            nombre_usuario='ana_mozo',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+            activo=True,
+        )
+        self.mozo_luis = crear_usuario(
+            nombre_usuario='luis_mozo',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+            activo=False,
+        )
+        self.cocina_beto = crear_usuario(
+            nombre_usuario='beto_cocina',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+            activo=True,
+        )
+
+    def test_servicio_filtra_por_parcial_rol_estado_y_ordena_por_lista_blanca(self):
+        # Solo espacios equivale a no filtrar
+        todos, orden, direccion = listar_usuarios_filtrados(busqueda='   ')
+        self.assertEqual(todos.count(), 4)
+        self.assertEqual(orden, 'usuario')
+        self.assertEqual(direccion, 'asc')
+
+        # Búsqueda parcial + rol + estado combinados con Y
+        coincidencias, _, _ = listar_usuarios_filtrados(
+            busqueda='  MOZO ',
+            rol=RolUsuario.MOZO,
+            estado='ACTIVO',
+        )
+        self.assertEqual([u.username for u in coincidencias], ['ana_mozo'])
+
+        inactivos, _, _ = listar_usuarios_filtrados(
+            rol=RolUsuario.MOZO,
+            estado='DESACTIVADO',
+        )
+        self.assertEqual([u.username for u in inactivos], ['luis_mozo'])
+
+        # Ordenamiento descendente por usuario e inválido regresa a defecto
+        desc, orden_ok, dir_ok = listar_usuarios_filtrados(
+            ordenar='usuario',
+            direccion='desc',
+        )
+        self.assertEqual(orden_ok, 'usuario')
+        self.assertEqual(dir_ok, 'desc')
+        self.assertEqual(
+            [u.username for u in desc],
+            ['luis_mozo', 'beto_cocina', 'ana_mozo', 'admin_f'],
+        )
+
+        defecto, orden_inv, _ = listar_usuarios_filtrados(ordenar='password')
+        self.assertEqual(orden_inv, '')
+        self.assertEqual(
+            [u.username for u in defecto],
+            ['admin_f', 'ana_mozo', 'beto_cocina', 'luis_mozo'],
+        )
+
+        with self.assertRaises(ErrorReglaNegocio):
+            listar_usuarios_filtrados(rol='INEXISTENTE')
+        with self.assertRaises(ErrorReglaNegocio):
+            listar_usuarios_filtrados(estado='SUSPENDIDO')
+
+    def test_vista_filtros_usuarios_conserva_criterios_ordena_y_restringe_rol(self):
+        # Otros roles siguen bloqueados con 403
+        self.client.force_login(self.mozo_ana)
+        self.assertEqual(
+            self.client.get(reverse('cuentas:lista_usuarios'), data={'busqueda': 'ana'}).status_code,
+            403,
+        )
+
+        self.client.force_login(self.admin)
+
+        # Filtrado combinado Y preserva valor y oculta los que no cumplen
+        resp = self.client.get(
+            reverse('cuentas:lista_usuarios'),
+            data={'busqueda': 'mozo', 'rol': RolUsuario.MOZO, 'estado': 'ACTIVO'},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'ana_mozo')
+        self.assertNotContains(resp, 'luis_mozo')
+        self.assertNotContains(resp, 'beto_cocina')
+
+        # Ordenamiento conservando filtro
+        resp_ord = self.client.get(
+            reverse('cuentas:lista_usuarios'),
+            data={'rol': RolUsuario.MOZO, 'ordenar': 'usuario', 'direccion': 'desc'},
+        )
+        contenido = resp_ord.content.decode('utf-8')
+        self.assertLess(contenido.index('luis_mozo'), contenido.index('ana_mozo'))
+
+        # Sin coincidencias muestra mensaje informativo en español
+        resp_vacio = self.client.get(
+            reverse('cuentas:lista_usuarios'),
+            data={'busqueda': 'inexistente_xyz'},
+        )
+        self.assertContains(
+            resp_vacio,
+            'No se encontraron usuarios que coincidan con los filtros aplicados.',
+        )
+
+        # Parámetro inválido muestra error y no filtra erróneamente
+        resp_err = self.client.get(
+            reverse('cuentas:lista_usuarios'),
+            data={'rol': 'HACKER'},
+        )
+        self.assertContains(resp_err, 'Debes seleccionar un rol válido.')
+        self.assertNotContains(resp_err, 'ana_mozo')
+
 
