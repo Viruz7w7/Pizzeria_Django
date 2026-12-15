@@ -1,9 +1,12 @@
 from decimal import Decimal
 
 from django import forms
+from django.contrib.auth.models import User
 
 from Pizzeria_django.utilidades import normalizar_busqueda
-from pizzeria.models import EstadoMesa, MetodoPago, Producto
+from cuentas.models import RolUsuario
+from pizzeria.models import EstadoMesa, EstadoPedido, Mesa, MetodoPago, Producto
+from pizzeria.servicios import ESTADOS_VISIBLES_POR_ROL
 
 
 class FormularioMesa(forms.Form):
@@ -181,8 +184,103 @@ class FormularioCobro(forms.Form):
     )
 
 
+def _validar_rango_fechas_formulario(datos: dict) -> dict:
+    """Valida que la fecha inicial no sea posterior a la fecha final en formularios de filtro."""
+    fecha_inicio = datos.get('fecha_inicio')
+    fecha_fin = datos.get('fecha_fin')
+    if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
+        raise forms.ValidationError(
+            'La fecha inicial no puede ser posterior a la fecha final.'
+        )
+    return datos
+
+
+class _CampoSelectorOpcionalLimpiable(forms.ChoiceField):
+    """Selector de entidades activas que acepta IDs existentes para limpieza automática (RF-6)."""
+
+    def __init__(self, *args, ids_aceptados: set[str] | None = None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.ids_aceptados = ids_aceptados or set()
+
+    def valid_value(self, value):
+        if str(value) in self.ids_aceptados:
+            return True
+        return super().valid_value(value)
+
+
+def _construir_opciones_selector(
+    *,
+    registros,
+    etiqueta_vacia: str,
+    atributo_nombre: str,
+    atributo_activo: str,
+    sufijo_inactivo: str,
+    incluir_desactivados: bool,
+) -> tuple[list[tuple[str, str]], set[str]]:
+    """Arma opciones visibles para <select> y el conjunto completo de IDs aceptados."""
+    opciones = [('', etiqueta_vacia)]
+    ids_aceptados = {''}
+    for obj in registros:
+        id_str = str(obj.pk)
+        ids_aceptados.add(id_str)
+        activo = bool(getattr(obj, atributo_activo))
+        if activo or incluir_desactivados:
+            nombre = str(getattr(obj, atributo_nombre))
+            etiqueta = nombre if activo else f'{nombre} ({sufijo_inactivo})'
+            opciones.append((id_str, etiqueta))
+    return opciones, ids_aceptados
+
+
+def _configurar_selectores_entidad(
+    formulario: forms.Form,
+    *,
+    incluir_desactivados: bool,
+    incluir_mozo: bool = True,
+    incluir_producto: bool = False,
+) -> None:
+    """Puebla selectores de mesa, mozo y/o producto respetando el toggle incluir_desactivados."""
+    opciones_mesas, ids_mesas = _construir_opciones_selector(
+        registros=Mesa.objects.order_by('-activa', 'identificador'),
+        etiqueta_vacia='Todas las mesas',
+        atributo_nombre='identificador',
+        atributo_activo='activa',
+        sufijo_inactivo='Desactivada',
+        incluir_desactivados=incluir_desactivados,
+    )
+    formulario.fields['mesa'].choices = opciones_mesas
+    formulario.fields['mesa'].ids_aceptados = ids_mesas
+
+    if not incluir_mozo:
+        formulario.fields.pop('mozo', None)
+    else:
+        opciones_mozos, ids_mozos = _construir_opciones_selector(
+            registros=User.objects.filter(perfil__rol=RolUsuario.MOZO).order_by(
+                '-is_active', 'username'
+            ),
+            etiqueta_vacia='Todos los mozos',
+            atributo_nombre='username',
+            atributo_activo='is_active',
+            sufijo_inactivo='Desactivado',
+            incluir_desactivados=incluir_desactivados,
+        )
+        formulario.fields['mozo'].choices = opciones_mozos
+        formulario.fields['mozo'].ids_aceptados = ids_mozos
+
+    if incluir_producto:
+        opciones_prod, ids_prod = _construir_opciones_selector(
+            registros=Producto.objects.order_by('-activo', 'nombre'),
+            etiqueta_vacia='Todos los productos',
+            atributo_nombre='nombre',
+            atributo_activo='activo',
+            sufijo_inactivo='Desactivado',
+            incluir_desactivados=incluir_desactivados,
+        )
+        formulario.fields['producto'].choices = opciones_prod
+        formulario.fields['producto'].ids_aceptados = ids_prod
+
+
 class FormularioFiltroReporte(forms.Form):
-    """Formulario de filtro por rango de fechas para reportes de Administración."""
+    """Formulario de filtros avanzados para el Reporte de Ventas de Administración."""
 
     fecha_inicio = forms.DateField(
         label='Fecha inicial',
@@ -198,16 +296,47 @@ class FormularioFiltroReporte(forms.Form):
         input_formats=['%Y-%m-%d'],
         error_messages={'invalid': 'Ingresa una fecha final válida.'},
     )
+    metodo_pago = forms.ChoiceField(
+        label='Método de pago',
+        required=False,
+        choices=[('', 'Todos los métodos')] + list(MetodoPago.choices),
+        error_messages={'invalid_choice': 'Debes seleccionar un método de pago válido.'},
+    )
+    mesa = _CampoSelectorOpcionalLimpiable(
+        label='Mesa',
+        required=False,
+        choices=[('', 'Todas las mesas')],
+        error_messages={'invalid_choice': 'La mesa seleccionada no es válida.'},
+    )
+    mozo = _CampoSelectorOpcionalLimpiable(
+        label='Mozo',
+        required=False,
+        choices=[('', 'Todos los mozos')],
+        error_messages={'invalid_choice': 'El mozo seleccionado no es válido.'},
+    )
+    producto = _CampoSelectorOpcionalLimpiable(
+        label='Producto',
+        required=False,
+        choices=[('', 'Todos los productos')],
+        error_messages={'invalid_choice': 'El producto seleccionado no es válido.'},
+    )
+    incluir_desactivados = forms.BooleanField(
+        label='Incluir desactivados en filtros',
+        required=False,
+        initial=False,
+    )
+
+    def __init__(self, *args, incluir_desactivados: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        _configurar_selectores_entidad(
+            self,
+            incluir_desactivados=incluir_desactivados,
+            incluir_mozo=True,
+            incluir_producto=True,
+        )
 
     def clean(self):
-        datos = super().clean()
-        fecha_inicio = datos.get('fecha_inicio')
-        fecha_fin = datos.get('fecha_fin')
-        if fecha_inicio and fecha_fin and fecha_inicio > fecha_fin:
-            raise forms.ValidationError(
-                'La fecha inicial no puede ser posterior a la fecha final.'
-            )
-        return datos
+        return _validar_rango_fechas_formulario(super().clean())
 
 
 class FormularioFiltroMesas(forms.Form):
@@ -340,5 +469,76 @@ class FormularioFiltroCarta(forms.Form):
                 'El precio mínimo no puede ser mayor que el precio máximo.'
             )
         return datos
+
+
+class FormularioConsultaPedidos(forms.Form):
+    """Formulario GET de solo consulta para pedidos, adaptado al rol y al selector RF-6."""
+
+    numero_pedido = forms.IntegerField(
+        label='N.° de pedido',
+        required=False,
+        min_value=1,
+        widget=forms.NumberInput(attrs={'min': 1, 'step': 1, 'placeholder': 'Ej. 15'}),
+        error_messages={
+            'invalid': 'El número de pedido debe ser un número entero válido.',
+            'min_value': 'El número de pedido debe ser mayor o igual a 1.',
+        },
+    )
+    estado = forms.ChoiceField(
+        label='Estado',
+        required=False,
+        choices=[('', 'Todos los estados permitidos')],
+        error_messages={
+            'invalid_choice': 'El estado seleccionado no está permitido para tu rol.',
+        },
+    )
+    mesa = _CampoSelectorOpcionalLimpiable(
+        label='Mesa',
+        required=False,
+        choices=[('', 'Todas las mesas')],
+        error_messages={'invalid_choice': 'La mesa seleccionada no es válida.'},
+    )
+    mozo = _CampoSelectorOpcionalLimpiable(
+        label='Mozo',
+        required=False,
+        choices=[('', 'Todos los mozos')],
+        error_messages={'invalid_choice': 'El mozo seleccionado no es válido.'},
+    )
+    fecha_inicio = forms.DateField(
+        label='Fecha creación desde',
+        required=False,
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        input_formats=['%Y-%m-%d'],
+        error_messages={'invalid': 'Ingresa una fecha inicial válida.'},
+    )
+    fecha_fin = forms.DateField(
+        label='Fecha creación hasta',
+        required=False,
+        widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
+        input_formats=['%Y-%m-%d'],
+        error_messages={'invalid': 'Ingresa una fecha final válida.'},
+    )
+    incluir_desactivados = forms.BooleanField(
+        label='Incluir desactivados en filtros',
+        required=False,
+        initial=False,
+    )
+
+    def __init__(self, *args, rol: str, incluir_desactivados: bool = False, **kwargs):
+        super().__init__(*args, **kwargs)
+        etiquetas_estados = dict(EstadoPedido.choices)
+        estados_permitidos = ESTADOS_VISIBLES_POR_ROL.get(rol, ())
+        self.fields['estado'].choices = [('', 'Todos los estados permitidos')] + [
+            (estado, etiquetas_estados[estado]) for estado in estados_permitidos
+        ]
+        _configurar_selectores_entidad(
+            self,
+            incluir_desactivados=incluir_desactivados,
+            incluir_mozo=(rol != RolUsuario.MOZO),
+            incluir_producto=False,
+        )
+
+    def clean(self):
+        return _validar_rango_fechas_formulario(super().clean())
 
 

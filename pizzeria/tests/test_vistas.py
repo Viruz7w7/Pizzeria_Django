@@ -1,9 +1,12 @@
+import csv
+import io
 from datetime import timedelta
 from decimal import Decimal
 
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
+from openpyxl import load_workbook
 
 from cuentas.models import RolUsuario
 from cuentas.servicios import crear_usuario
@@ -20,12 +23,14 @@ from pizzeria.models import (
 )
 from pizzeria.servicios import (
     abrir_pedido,
+    anular_pedido,
     cobrar_y_cerrar,
     completar_plato,
     crear_mesa,
     crear_producto,
     iniciar_preparacion_plato,
     marcar_entregado,
+    retirar_o_eliminar_mesa,
     retirar_o_eliminar_producto,
 )
 
@@ -927,6 +932,561 @@ class FiltrosYOrdenamientoVistasCartaTests(TestCase):
         self.assertLess(html.index('Pizza Americana'), html.index('Bebida Chica'))
         self.assertNotContains(resp_ord, 'Pizza Especial')
         self.assertContains(resp_ord, '<th>Acciones</th>')
+
+
+class ConsultaPedidosVistasTests(TestCase):
+    """Pruebas HTTP de Consulta de Pedidos por rol, solo lectura, paginación y RF-6."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_vcons',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo_a = crear_usuario(
+            nombre_usuario='mozo_vcons_a',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.mozo_b = crear_usuario(
+            nombre_usuario='mozo_vcons_b',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_vcons',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_vcons',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+
+        self.mesa_1 = crear_mesa(identificador='Mesa C1', capacidad=4)
+        self.mesa_2 = crear_mesa(identificador='Mesa C2', capacidad=4)
+        self.pizza = crear_producto(nombre='Pizza Consulta', precio=Decimal('30.00'))
+
+        # Pedido 1: mozo_a, PENDIENTE
+        self.p_pendiente = abrir_pedido(
+            mesa_id=self.mesa_1.pk,
+            mozo=self.mozo_a,
+            items=[{'producto_id': self.pizza.pk, 'cantidad': 1}],
+        )
+
+        # Pedido 2: mozo_b, CERRADO
+        self.p_cerrado = abrir_pedido(
+            mesa_id=self.mesa_2.pk,
+            mozo=self.mozo_b,
+            items=[{'producto_id': self.pizza.pk, 'cantidad': 2}],
+        )
+        d2 = self.p_cerrado.detalles.first()
+        iniciar_preparacion_plato(detalle_id=d2.pk)
+        completar_plato(detalle_id=d2.pk)
+        marcar_entregado(pedido_id=self.p_cerrado.pk)
+        cobrar_y_cerrar(
+            pedido_id=self.p_cerrado.pk,
+            cajero=self.caja,
+            metodo_pago=MetodoPago.YAPE_PLIN,
+        )
+
+    def test_acceso_navegacion_solo_lectura_y_aislamiento_por_rol(self):
+        url = reverse('pizzeria:consulta_pedidos')
+        self.assertEqual(self.client.get(url).status_code, 302)
+
+        for usuario in (self.admin, self.mozo_a, self.cocina, self.caja):
+            self.client.force_login(usuario)
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'Consulta de Pedidos')
+            self.assertContains(resp, 'N.° de pedido')
+            self.assertContains(resp, 'Método de pago')
+            # Solo lectura: sin columna Acciones ni botones operativos
+            self.assertNotContains(resp, '<th>Acciones</th>')
+            self.assertNotContains(resp, 'Cobrar cuenta')
+            self.assertNotContains(resp, 'Anular pedido')
+
+        # Mozo ve solo sus pedidos, no ve filtro mozo y no descubre pedido ajeno por número
+        self.client.force_login(self.mozo_a)
+        resp_mozo = self.client.get(url)
+        self.assertContains(resp_mozo, f'<td>#{self.p_pendiente.pk}</td>')
+        self.assertNotContains(resp_mozo, f'<td>#{self.p_cerrado.pk}</td>')
+        self.assertNotContains(resp_mozo, 'name="mozo"')
+
+        resp_ajeno = self.client.get(url, data={'numero_pedido': self.p_cerrado.pk})
+        self.assertContains(
+            resp_ajeno,
+            'No se encontraron pedidos que coincidan con los criterios indicados dentro de tu alcance.',
+        )
+
+        # Cocina no puede filtrar por Cerrado; Caja no puede filtrar por Pendiente
+        self.client.force_login(self.cocina)
+        resp_cocina_err = self.client.get(url, data={'estado': EstadoPedido.CERRADO})
+        self.assertContains(resp_cocina_err, 'El estado seleccionado no está permitido para tu rol.')
+        self.assertNotContains(resp_cocina_err, f'<td>#{self.p_pendiente.pk}</td>')
+
+        self.client.force_login(self.caja)
+        resp_caja_err = self.client.get(url, data={'estado': EstadoPedido.PENDIENTE})
+        self.assertContains(resp_caja_err, 'El estado seleccionado no está permitido para tu rol.')
+        self.assertNotContains(resp_caja_err, f'<td>#{self.p_cerrado.pk}</td>')
+
+    def test_paginacion_10_por_pagina_reset_al_ordenar_y_paginas_invalidas(self):
+        # Completar 12 pedidos en total (ya hay 2 en setUp, creamos 10 más)
+        pedidos_extra = []
+        for idx in range(10):
+            ped = abrir_pedido(
+                mesa_id=self.mesa_2.pk,
+                mozo=self.mozo_a,
+                items=[{'producto_id': self.pizza.pk, 'cantidad': 1}],
+            )
+            anular_pedido(pedido_id=ped.pk)
+            pedidos_extra.append(ped)
+
+        self.client.force_login(self.admin)
+        url = reverse('pizzeria:consulta_pedidos')
+
+        # Página 1 muestra 10 más recientes
+        resp_p1 = self.client.get(url)
+        self.assertEqual(resp_p1.status_code, 200)
+        self.assertContains(resp_p1, 'Página 1 de 2')
+        self.assertContains(resp_p1, '12 registros en total')
+        self.assertContains(resp_p1, f'<td>#{pedidos_extra[-1].pk}</td>')
+        self.assertNotContains(resp_p1, f'<td>#{self.p_pendiente.pk}</td>')
+
+        # Página 2 muestra los 2 restantes y enlaces de ordenamiento reinician a página 1
+        resp_p2 = self.client.get(url, data={'estado': EstadoPedido.ANULADO, 'pagina': 2})
+        # Con filtro ANULADO hay exactamente 10 -> página 2 cae en página 1 con aviso
+        self.assertContains(resp_p2, 'supera el total disponible; se muestra la página 1.')
+
+        resp_p2_todos = self.client.get(url, data={'pagina': 2, 'mesa': self.mesa_2.pk})
+        self.assertContains(resp_p2_todos, 'Página 2 de 2')
+        self.assertContains(resp_p2_todos, f'<td>#{self.p_cerrado.pk}</td>')
+        # El enlace de ordenar preserva mesa pero NO arrastra pagina=2 (resetea a página 1)
+        html_p2 = resp_p2_todos.content.decode('utf-8')
+        self.assertIn('ordenar=numero', html_p2)
+        self.assertIn(f'mesa={self.mesa_2.pk}', html_p2)
+        self.assertNotIn('pagina=2&amp;ordenar=', html_p2)
+        self.assertNotIn('ordenar=numero&amp;direccion=asc&amp;pagina=2', html_p2)
+
+        # Páginas inválidas o <= 0
+        resp_abc = self.client.get(url, data={'pagina': 'abc'})
+        self.assertContains(resp_abc, 'El número de página solicitado no es válido; se muestra la página 1.')
+        resp_cero = self.client.get(url, data={'pagina': '0'})
+        self.assertContains(resp_cero, 'El número de página debe ser mayor o igual a 1; se muestra la página 1.')
+
+        # Fechas inválidas muestran error claro
+        resp_fecha = self.client.get(url, data={'fecha_inicio': '2026-02-30'})
+        self.assertContains(resp_fecha, 'Ingresa una fecha inicial válida.')
+        self.assertNotContains(resp_fecha, f'<td>#{self.p_cerrado.pk}</td>')
+
+    def test_toggle_desactivados_y_limpieza_automatica_en_consulta(self):
+        mesa_hist = crear_mesa(identificador='Mesa Baja', capacidad=2)
+        mozo_hist = crear_usuario(
+            nombre_usuario='mozo_baja',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        p_hist = abrir_pedido(
+            mesa_id=mesa_hist.pk,
+            mozo=mozo_hist,
+            items=[{'producto_id': self.pizza.pk, 'cantidad': 1}],
+        )
+        anular_pedido(pedido_id=p_hist.pk)
+        retirar_o_eliminar_mesa(mesa_id=mesa_hist.pk)
+        mozo_hist.is_active = False
+        mozo_hist.save(update_fields=['is_active'])
+
+        self.client.force_login(self.admin)
+        url = reverse('pizzeria:consulta_pedidos')
+
+        # Sin incluir_desactivados: pedido histórico visible, pero opciones no salen en selectores
+        resp_base = self.client.get(url)
+        self.assertContains(resp_base, f'<td>#{p_hist.pk}</td>')
+        self.assertContains(resp_base, 'Mesa Baja')
+        self.assertNotContains(resp_base, 'Mesa Baja (Desactivada)')
+        self.assertNotContains(resp_base, 'mozo_baja (Desactivado)')
+
+        # Con incluir_desactivados=on: aparecen identificados y permiten filtrar
+        resp_inc = self.client.get(
+            url,
+            data={
+                'mesa': mesa_hist.pk,
+                'mozo': mozo_hist.pk,
+                'incluir_desactivados': 'on',
+            },
+        )
+        self.assertContains(resp_inc, 'Mesa Baja (Desactivada)')
+        self.assertContains(resp_inc, 'mozo_baja (Desactivado)')
+        self.assertContains(resp_inc, f'<td>#{p_hist.pk}</td>')
+        self.assertNotContains(resp_inc, f'<td>#{self.p_pendiente.pk}</td>')
+
+        # Al desmarcar incluir_desactivados manteniendo mesa/mozo desactivados -> limpia automáticamente con aviso
+        resp_limpio = self.client.get(
+            url,
+            data={'mesa': mesa_hist.pk, 'mozo': mozo_hist.pk},
+        )
+        self.assertContains(resp_limpio, 'Se limpió el filtro de mesa')
+        self.assertContains(resp_limpio, 'Se limpió el filtro de mozo')
+        self.assertContains(resp_limpio, f'<td>#{self.p_pendiente.pk}</td>')
+        self.assertContains(resp_limpio, f'<td>#{p_hist.pk}</td>')
+        html_limpio = resp_limpio.content.decode('utf-8')
+        self.assertNotIn(f'mesa={mesa_hist.pk}', html_limpio)
+        self.assertNotIn(f'mozo={mozo_hist.pk}', html_limpio)
+
+
+class ReportesAvanzadosVistasTests(TestCase):
+    """Pruebas HTTP de Reportes ampliados: filtros, nota producto, paginación 10/pág, orden y RF-6."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_vrep',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo_1 = crear_usuario(
+            nombre_usuario='mozo_vrep1',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.mozo_2 = crear_usuario(
+            nombre_usuario='mozo_vrep2',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_vrep',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+        self.mesa_1 = crear_mesa(identificador='Mesa VR1', capacidad=4)
+        self.mesa_2 = crear_mesa(identificador='Mesa VR2', capacidad=4)
+
+    def _cerrar(self, mesa, mozo, items, metodo_pago):
+        ped = abrir_pedido(mesa_id=mesa.pk, mozo=mozo, items=items)
+        for det in ped.detalles.all():
+            iniciar_preparacion_plato(detalle_id=det.pk)
+            completar_plato(detalle_id=det.pk)
+        marcar_entregado(pedido_id=ped.pk)
+        return cobrar_y_cerrar(pedido_id=ped.pk, cajero=self.caja, metodo_pago=metodo_pago)
+
+    def test_filtros_combinados_nota_producto_extremo_unico_y_errores_espanol(self):
+        pizza = crear_producto(nombre='Pizza Reporte', precio=Decimal('30.00'))
+        bebida = crear_producto(nombre='Chicha Morada', precio=Decimal('10.00'))
+
+        # Comanda mixta: 2x Pizza (60.00) + 1x Chicha (10.00) = 70.00
+        self._cerrar(
+            self.mesa_1,
+            self.mozo_1,
+            [{'producto_id': pizza.pk, 'cantidad': 2}, {'producto_id': bebida.pk, 'cantidad': 1}],
+            MetodoPago.TARJETA,
+        )
+        self._cerrar(
+            self.mesa_2,
+            self.mozo_2,
+            [{'producto_id': pizza.pk, 'cantidad': 1}],
+            MetodoPago.EFECTIVO,
+        )
+
+        self.client.force_login(self.admin)
+        url = reverse('pizzeria:reportes_ventas')
+        hoy_str = timezone.localdate().strftime('%Y-%m-%d')
+
+        # Combinación Y con producto específico + nota aclaratoria + cálculo aislado S/ 60,00
+        resp = self.client.get(
+            url,
+            data={
+                'fecha_inicio': hoy_str,
+                'fecha_fin': hoy_str,
+                'metodo_pago': MetodoPago.TARJETA,
+                'mesa': self.mesa_1.pk,
+                'mozo': self.mozo_1.pk,
+                'producto': pizza.pk,
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Nota aclaratoria: al filtrar por')
+        self.assertContains(resp, 'Pizza Reporte')
+        self.assertContains(resp, 'S/ 60,00')
+        self.assertNotContains(resp, 'S/ 70,00')
+        html_rep = resp.content.decode('utf-8')
+        self.assertNotIn('Chicha Morada', html_rep[html_rep.index('<table'):])
+
+        # Extremo único de fecha
+        resp_unico = self.client.get(url, data={'fecha_inicio': hoy_str})
+        self.assertContains(resp_unico, f'Desde {timezone.localdate().strftime("%d/%m/%Y")}')
+        self.assertContains(resp_unico, 'S/ 100,00')
+
+        # Errores en español sin mostrar resumen erróneo
+        resp_pago = self.client.get(url, data={'metodo_pago': 'CRIPTO'})
+        self.assertContains(resp_pago, 'Debes seleccionar un método de pago válido.')
+        self.assertNotContains(resp_pago, 'Período consultado')
+
+        resp_fecha = self.client.get(url, data={'fecha_inicio': '2026-02-30'})
+        self.assertContains(resp_fecha, 'Ingresa una fecha inicial válida.')
+        self.assertNotContains(resp_fecha, 'Período consultado')
+
+    def test_paginacion_10_platos_ordenamiento_y_rf6_desactivados(self):
+        productos = [
+            crear_producto(nombre=f'Plato {i:02d}', precio=Decimal(f'{10 + i}.00'))
+            for i in range(1, 12)
+        ]
+        plato_baja = crear_producto(nombre='Plato Baja 12', precio=Decimal('5.00'))
+        mesa_baja = crear_mesa(identificador='Mesa VR Baja', capacidad=2)
+        mozo_baja = crear_usuario(
+            nombre_usuario='mozo_vr_baja',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+
+        # Venta 1 con 11 platos (cantidades 12..2) -> montos > 20.00
+        self._cerrar(
+            self.mesa_1,
+            self.mozo_1,
+            [{'producto_id': p.pk, 'cantidad': 13 - idx} for idx, p in enumerate(productos, start=1)],
+            MetodoPago.EFECTIVO,
+        )
+        # Venta 2 con Plato Baja 12 (1 unidad = S/ 5.00 -> menor en todo)
+        self._cerrar(
+            mesa_baja,
+            mozo_baja,
+            [{'producto_id': plato_baja.pk, 'cantidad': 1}],
+            MetodoPago.YAPE_PLIN,
+        )
+
+        retirar_o_eliminar_producto(producto_id=plato_baja.pk)
+        retirar_o_eliminar_mesa(mesa_id=mesa_baja.pk)
+        mozo_baja.is_active = False
+        mozo_baja.save(update_fields=['is_active'])
+
+        self.client.force_login(self.admin)
+        url = reverse('pizzeria:reportes_ventas')
+
+        # Página 1 muestra 10 platos (no incluye Plato 11 ni Plato Baja 12)
+        resp_p1 = self.client.get(url)
+        self.assertContains(resp_p1, 'Página 1 de 2')
+        self.assertContains(resp_p1, '12 registros en total')
+        self.assertContains(resp_p1, 'Plato 01')
+        self.assertNotContains(resp_p1, 'Plato Baja 12')
+
+        # Página 2 muestra los 2 restantes y preserva ordenamiento
+        resp_p2 = self.client.get(url, data={'pagina': 2})
+        self.assertContains(resp_p2, 'Página 2 de 2')
+        self.assertContains(resp_p2, 'Plato Baja 12')
+
+        # Ordenar por monto ascendente coloca Plato Baja 12 (S/ 5,00) en página 1
+        resp_ord = self.client.get(url, data={'ordenar': 'monto', 'direccion': 'asc'})
+        html_ord = resp_ord.content.decode('utf-8')
+        self.assertIn('Plato Baja 12', html_ord)
+        self.assertIn('S/ 5,00', html_ord)
+
+        # Páginas inválidas o fuera de rango muestran aviso en español
+        resp_abc = self.client.get(url, data={'pagina': 'abc'})
+        self.assertContains(resp_abc, 'El número de página solicitado no es válido; se muestra la página 1.')
+        resp_fuera = self.client.get(url, data={'pagina': '99'})
+        self.assertContains(resp_fuera, 'La página solicitada (99) supera el total disponible; se muestra la página 2.')
+
+        # RF-6: desactivados en selector y limpieza automática al desmarcar
+        resp_inc = self.client.get(
+            url,
+            data={
+                'mesa': mesa_baja.pk,
+                'mozo': mozo_baja.pk,
+                'producto': plato_baja.pk,
+                'incluir_desactivados': 'on',
+            },
+        )
+        self.assertContains(resp_inc, 'Mesa VR Baja (Desactivada)')
+        self.assertContains(resp_inc, 'mozo_vr_baja (Desactivado)')
+        self.assertContains(resp_inc, 'Plato Baja 12 (Desactivado)')
+        self.assertContains(resp_inc, 'S/ 5,00')
+
+        resp_limpio = self.client.get(
+            url,
+            data={
+                'mesa': mesa_baja.pk,
+                'mozo': mozo_baja.pk,
+                'producto': plato_baja.pk,
+            },
+        )
+        self.assertContains(resp_limpio, 'Se limpió el filtro de mesa')
+        self.assertContains(resp_limpio, 'Se limpió el filtro de mozo')
+        self.assertContains(resp_limpio, 'Se limpió el filtro de producto')
+        html_limpio = resp_limpio.content.decode('utf-8')
+        self.assertNotIn(f'mesa={mesa_baja.pk}', html_limpio)
+        self.assertNotIn(f'mozo={mozo_baja.pk}', html_limpio)
+        self.assertNotIn(f'producto={plato_baja.pk}', html_limpio)
+
+
+class ExportacionVistasTests(TestCase):
+    """Pruebas HTTP de exportación CSV/Excel/PDF, botones, bloqueos y permisos (RF-8)."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_vexp',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_vexp',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_vexp',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_vexp',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.mesa_1 = crear_mesa(identificador='=MesaV1', capacidad=4)
+        self.mesa_2 = crear_mesa(identificador='Mesa Cañón', capacidad=4)
+        self.productos = [
+            crear_producto(nombre=f'Pizza Niño {i:02d}', precio=Decimal('20.00'))
+            for i in range(1, 12)
+        ]
+
+    def _cerrar(self, mesa, items):
+        ped = abrir_pedido(mesa_id=mesa.pk, mozo=self.mozo, items=items)
+        for det in ped.detalles.all():
+            iniciar_preparacion_plato(detalle_id=det.pk)
+            completar_plato(detalle_id=det.pk)
+        marcar_entregado(pedido_id=ped.pk)
+        return cobrar_y_cerrar(pedido_id=ped.pk, cajero=self.caja, metodo_pago=MetodoPago.EFECTIVO)
+
+    def test_consulta_pedidos_exportacion_permisos_botones_y_bloqueo_vacio(self):
+        # 11 cerrados + 1 pendiente = 12 pedidos
+        for _ in range(11):
+            self._cerrar(self.mesa_2, [{'producto_id': self.productos[0].pk, 'cantidad': 1}])
+        abrir_pedido(
+            mesa_id=self.mesa_1.pk,
+            mozo=self.mozo,
+            items=[{'producto_id': self.productos[1].pk, 'cantidad': 1}],
+        )
+
+        url_consulta = reverse('pizzeria:consulta_pedidos')
+        url_exportar = reverse('pizzeria:exportar_consulta_pedidos')
+
+        # Anónimo redirige; Mozo y Cocina no ven botones y reciben 403 al intentar exportar
+        self.assertEqual(self.client.get(url_exportar, data={'formato': 'csv'}).status_code, 302)
+        for usuario in (self.mozo, self.cocina):
+            self.client.force_login(usuario)
+            resp_html = self.client.get(url_consulta)
+            self.assertEqual(resp_html.status_code, 200)
+            self.assertNotContains(resp_html, 'Exportar CSV')
+            self.assertNotContains(resp_html, 'Exportar Excel')
+            self.assertNotContains(resp_html, 'Exportar PDF')
+            for fmt in ('csv', 'excel', 'pdf'):
+                self.assertEqual(
+                    self.client.get(url_exportar, data={'formato': fmt}).status_code,
+                    403,
+                )
+
+        # Administración ve botones y descarga CSV, Excel y PDF con TODOS los 12 pedidos
+        self.client.force_login(self.admin)
+        resp_admin_html = self.client.get(url_consulta)
+        self.assertContains(resp_admin_html, 'Exportar CSV')
+        self.assertContains(resp_admin_html, 'Exportar Excel')
+        self.assertContains(resp_admin_html, 'Exportar PDF')
+
+        resp_csv = self.client.get(url_exportar, data={'formato': 'csv'})
+        self.assertEqual(resp_csv.status_code, 200)
+        self.assertIn('attachment; filename="consulta_pedidos_', resp_csv['Content-Disposition'])
+        self.assertTrue(resp_csv.content.startswith(b'\xef\xbb\xbf'))
+        filas_csv = list(csv.reader(io.StringIO(resp_csv.content.decode('utf-8-sig'))))
+        self.assertEqual(len(filas_csv), 13)
+        self.assertTrue(any("'=MesaV1" in fila for fila in filas_csv[1:]))
+
+        resp_xlsx = self.client.get(url_exportar, data={'formato': 'excel'})
+        self.assertEqual(resp_xlsx.status_code, 200)
+        wb = load_workbook(io.BytesIO(resp_xlsx.content))
+        self.assertEqual(wb.active.max_row, 13)
+
+        resp_pdf = self.client.get(url_exportar, data={'formato': 'pdf'})
+        self.assertEqual(resp_pdf.status_code, 200)
+        self.assertEqual(resp_pdf['Content-Type'], 'application/pdf')
+        self.assertTrue(resp_pdf.content.startswith(b'%PDF-'))
+
+        # Caja también exporta (solo sus 11 pedidos permitidos)
+        self.client.force_login(self.caja)
+        self.assertContains(self.client.get(url_consulta), 'Exportar CSV')
+        resp_caja_csv = self.client.get(url_exportar, data={'formato': 'csv'})
+        self.assertEqual(resp_caja_csv.status_code, 200)
+        filas_caja = list(csv.reader(io.StringIO(resp_caja_csv.content.decode('utf-8-sig'))))
+        self.assertEqual(len(filas_caja), 12)
+
+        # 0 resultados oculta botones y bloquea descarga directa con aviso en español
+        self.client.force_login(self.admin)
+        resp_vacio_html = self.client.get(url_consulta, data={'numero_pedido': 999999})
+        self.assertNotContains(resp_vacio_html, 'Exportar CSV')
+        resp_vacio_exp = self.client.get(
+            url_exportar,
+            data={'numero_pedido': 999999, 'formato': 'csv'},
+            follow=True,
+        )
+        self.assertEqual(resp_vacio_exp.status_code, 200)
+        self.assertNotIn('Content-Disposition', resp_vacio_exp)
+        self.assertContains(resp_vacio_exp, 'No existen resultados para exportar con los filtros aplicados.')
+
+    def test_reporte_ventas_exportacion_permisos_resumen_y_bloqueo_vacio(self):
+        # Venta cerrada con los 11 platos + 1 producto adicional (=12 filas > 10 por página)
+        prod_extra = crear_producto(nombre='@Postre Extra', precio=Decimal('15.00'))
+        self._cerrar(
+            self.mesa_2,
+            [{'producto_id': p.pk, 'cantidad': 1} for p in self.productos]
+            + [{'producto_id': prod_extra.pk, 'cantidad': 2}],
+        )
+
+        url_rep = reverse('pizzeria:reportes_ventas')
+        url_exp = reverse('pizzeria:exportar_reporte_ventas')
+
+        for usuario in (self.mozo, self.cocina, self.caja):
+            self.client.force_login(usuario)
+            self.assertEqual(self.client.get(url_exp, data={'formato': 'csv'}).status_code, 403)
+
+        self.client.force_login(self.admin)
+        resp_rep = self.client.get(url_rep)
+        self.assertContains(resp_rep, 'Exportar CSV')
+        self.assertContains(resp_rep, 'Exportar Excel')
+        self.assertContains(resp_rep, 'Exportar PDF')
+
+        # Excel completo con los 12 platos y neutralización '@Postre Extra
+        resp_xlsx = self.client.get(url_exp, data={'formato': 'excel'})
+        self.assertEqual(resp_xlsx.status_code, 200)
+        self.assertIn('attachment; filename="reporte_ventas_', resp_xlsx['Content-Disposition'])
+        wb = load_workbook(io.BytesIO(resp_xlsx.content))
+        planos = [
+            str(celda)
+            for fila in wb.active.iter_rows(values_only=True)
+            for celda in fila
+            if celda is not None
+        ]
+        self.assertIn('Período consultado', planos)
+        self.assertIn("'@Postre Extra", planos)
+        self.assertIn('Pizza Niño 11', planos)
+
+        # CSV y PDF válidos
+        resp_csv = self.client.get(url_exp, data={'formato': 'csv'})
+        self.assertEqual(resp_csv.status_code, 200)
+        self.assertTrue(resp_csv.content.startswith(b'\xef\xbb\xbf'))
+        resp_pdf = self.client.get(url_exp, data={'formato': 'pdf'})
+        self.assertEqual(resp_pdf.status_code, 200)
+        self.assertTrue(resp_pdf.content.startswith(b'%PDF-'))
+
+        # Bloqueo cuando hay 0 comandas cerradas
+        futuro = (timezone.localdate() + timedelta(days=10)).strftime('%Y-%m-%d')
+        resp_vacio = self.client.get(url_rep, data={'fecha_inicio': futuro, 'fecha_fin': futuro})
+        self.assertNotContains(resp_vacio, 'Exportar CSV')
+        resp_vacio_exp = self.client.get(
+            url_exp,
+            data={'fecha_inicio': futuro, 'fecha_fin': futuro, 'formato': 'pdf'},
+            follow=True,
+        )
+        self.assertNotIn('Content-Disposition', resp_vacio_exp)
+        self.assertContains(resp_vacio_exp, 'No existen resultados para exportar con los filtros aplicados.')
 
 
 

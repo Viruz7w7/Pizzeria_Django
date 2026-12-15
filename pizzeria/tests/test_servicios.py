@@ -1,10 +1,16 @@
+import csv
+import io
 from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.core.paginator import Paginator
 from django.test import TestCase
 from django.utils import timezone
+from openpyxl import load_workbook
 
+from cuentas.models import RolUsuario
+from cuentas.servicios import crear_usuario
 from pizzeria.models import (
     DetallePedido,
     EstadoDetalle,
@@ -16,6 +22,7 @@ from pizzeria.models import (
     Producto,
 )
 from pizzeria.servicios import (
+    ESTADOS_VISIBLES_POR_ROL,
     ErrorReglaNegocio,
     abrir_pedido,
     agregar_platos,
@@ -23,21 +30,26 @@ from pizzeria.servicios import (
     avanzar_estado_plato,
     cobrar_y_cerrar,
     completar_plato,
+    consultar_pedidos,
     crear_mesa,
     crear_producto,
     editar_cantidad_plato,
     editar_mesa,
     editar_producto,
+    exportar_consulta_pedidos_archivo,
+    exportar_reporte_ventas_archivo,
     generar_reporte_ventas,
     iniciar_preparacion_plato,
+    listar_mesas_filtradas,
+    listar_productos_filtrados,
     marcar_entregado,
     obtener_pedidos_caja,
     obtener_pedidos_cocina,
     quitar_plato,
+    resolver_orden,
     retirar_o_eliminar_mesa,
     retirar_o_eliminar_producto,
-    listar_mesas_filtradas,
-    listar_productos_filtrados,
+    sanitizar_celda,
 )
 
 
@@ -1080,6 +1092,687 @@ class FiltrosYOrdenamientoCartaTests(TestCase):
             [p.nombre for p in seguro],
             ['Bebida Chica', 'Pizza Americana', 'Pizza Jamón', 'Pizza Hawaiana'],
         )
+
+
+class ConsultarPedidosServiciosTests(TestCase):
+    """Pruebas unitarias para consultar_pedidos con visibilidad por rol, RF-6 y ordenamiento."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_cons',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo_a = crear_usuario(
+            nombre_usuario='mozo_alfa',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.mozo_b = crear_usuario(
+            nombre_usuario='mozo_beta',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_cons',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_cons',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+        self.sin_perfil = User.objects.create_user(username='sin_perfil', password='password123')
+
+        self.mesa_1 = crear_mesa(identificador='Mesa 01', capacidad=4)
+        self.mesa_2 = crear_mesa(identificador='Mesa 02', capacidad=4)
+        self.mesa_retirada = crear_mesa(identificador='Mesa Retirada', capacidad=2)
+
+        self.pizza_20 = crear_producto(nombre='Pizza 20', precio=Decimal('20.00'))
+        self.pizza_50 = crear_producto(nombre='Pizza 50', precio=Decimal('50.00'))
+
+        zona = timezone.get_current_timezone()
+        hoy = timezone.localdate()
+        ayer = hoy - timedelta(days=1)
+
+        # Pedido 1 (mozo_a, PENDIENTE, hoy) - total calculado 40.00
+        self.p_pendiente = abrir_pedido(
+            mesa_id=self.mesa_1.pk,
+            mozo=self.mozo_a,
+            items=[{'producto_id': self.pizza_20.pk, 'cantidad': 2}],
+        )
+        Pedido.objects.filter(pk=self.p_pendiente.pk).update(
+            creado_en=timezone.make_aware(datetime.combine(hoy, time(10, 0)), zona)
+        )
+
+        # Pedido 2 (mozo_b, EN_PREPARACION, hoy) - total calculado 50.00
+        self.p_prep = abrir_pedido(
+            mesa_id=self.mesa_2.pk,
+            mozo=self.mozo_b,
+            items=[{'producto_id': self.pizza_50.pk, 'cantidad': 1}],
+        )
+        iniciar_preparacion_plato(detalle_id=self.p_prep.detalles.first().pk)
+        Pedido.objects.filter(pk=self.p_prep.pk).update(
+            creado_en=timezone.make_aware(datetime.combine(hoy, time(12, 0)), zona)
+        )
+
+        # Pedido 3 (mozo_a, COMPLETADO, hoy) - en mesa_retirada -> luego entregamos/cerramos o creamos aparte
+        self.p_completado = abrir_pedido(
+            mesa_id=self.mesa_retirada.pk,
+            mozo=self.mozo_a,
+            items=[{'producto_id': self.pizza_20.pk, 'cantidad': 1}],
+        )
+        d3 = self.p_completado.detalles.first()
+        iniciar_preparacion_plato(detalle_id=d3.pk)
+        completar_plato(detalle_id=d3.pk)
+        Pedido.objects.filter(pk=self.p_completado.pk).update(
+            creado_en=timezone.make_aware(datetime.combine(hoy, time(14, 0)), zona)
+        )
+
+        # Pedido 4 (mozo_b, ENTREGADO, ayer) - total calculado 100.00
+        mesa_ent = crear_mesa(identificador='Mesa 03', capacidad=6)
+        self.p_entregado = abrir_pedido(
+            mesa_id=mesa_ent.pk,
+            mozo=self.mozo_b,
+            items=[{'producto_id': self.pizza_50.pk, 'cantidad': 2}],
+        )
+        d4 = self.p_entregado.detalles.first()
+        iniciar_preparacion_plato(detalle_id=d4.pk)
+        completar_plato(detalle_id=d4.pk)
+        marcar_entregado(pedido_id=self.p_entregado.pk)
+        Pedido.objects.filter(pk=self.p_entregado.pk).update(
+            creado_en=timezone.make_aware(datetime.combine(ayer, time(18, 0)), zona)
+        )
+
+        # Pedido 5 (mozo_retirado + mesa_retirada histórico, CERRADO, ayer) - total cobrado 120.00
+        self.mozo_retirado = crear_usuario(
+            nombre_usuario='mozo_retirado',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.mesa_historica = crear_mesa(identificador='Mesa Histórica', capacidad=4)
+        self.p_cerrado = abrir_pedido(
+            mesa_id=self.mesa_historica.pk,
+            mozo=self.mozo_retirado,
+            items=[{'producto_id': self.pizza_50.pk, 'cantidad': 2}, {'producto_id': self.pizza_20.pk, 'cantidad': 1}],
+        )
+        for det in self.p_cerrado.detalles.all():
+            iniciar_preparacion_plato(detalle_id=det.pk)
+            completar_plato(detalle_id=det.pk)
+        marcar_entregado(pedido_id=self.p_cerrado.pk)
+        cobrar_y_cerrar(
+            pedido_id=self.p_cerrado.pk,
+            cajero=self.caja,
+            metodo_pago=MetodoPago.TARJETA,
+        )
+        Pedido.objects.filter(pk=self.p_cerrado.pk).update(
+            creado_en=timezone.make_aware(datetime.combine(ayer, time(23, 59)), zona)
+        )
+        retirar_o_eliminar_mesa(mesa_id=self.mesa_historica.pk)
+        self.mozo_retirado.is_active = False
+        self.mozo_retirado.save(update_fields=['is_active'])
+
+        # Pedido 6 (mozo_a, ANULADO, hoy) - total calculado 20.00
+        mesa_anul = crear_mesa(identificador='Mesa 04', capacidad=2)
+        self.p_anulado = abrir_pedido(
+            mesa_id=mesa_anul.pk,
+            mozo=self.mozo_a,
+            items=[{'producto_id': self.pizza_20.pk, 'cantidad': 1}],
+        )
+        anular_pedido(pedido_id=self.p_anulado.pk)
+        Pedido.objects.filter(pk=self.p_anulado.pk).update(
+            creado_en=timezone.make_aware(datetime.combine(hoy, time(16, 0)), zona)
+        )
+
+    def test_visibilidad_estricta_por_rol_y_busqueda_numero_sin_revelar_existencia(self):
+        self.assertEqual(set(ESTADOS_VISIBLES_POR_ROL.keys()), set(RolUsuario.values))
+
+        with self.assertRaises(ErrorReglaNegocio):
+            consultar_pedidos(usuario=self.sin_perfil)
+
+        # Administración ve todo el historial (6 pedidos) ordenado del más reciente al más antiguo
+        res_admin = consultar_pedidos(usuario=self.admin)
+        self.assertEqual(
+            [p.pk for p in res_admin['pedidos']],
+            [
+                self.p_anulado.pk,
+                self.p_completado.pk,
+                self.p_prep.pk,
+                self.p_pendiente.pk,
+                self.p_cerrado.pk,
+                self.p_entregado.pk,
+            ],
+        )
+
+        # Mozo ve todos los estados únicamente de sus propios pedidos
+        res_mozo_a = consultar_pedidos(usuario=self.mozo_a)
+        self.assertEqual(
+            {p.pk for p in res_mozo_a['pedidos']},
+            {self.p_pendiente.pk, self.p_completado.pk, self.p_anulado.pk},
+        )
+        # Mozo buscando número de pedido de otro mozo recibe 0 sin revelar existencia
+        res_ajeno = consultar_pedidos(usuario=self.mozo_a, numero_pedido=self.p_prep.pk)
+        self.assertEqual(res_ajeno['pedidos'].count(), 0)
+        # Mozo no puede usar mozo_id para ver pedidos de otro mozo
+        res_mozo_probe = consultar_pedidos(usuario=self.mozo_a, mozo_id=self.mozo_b.pk)
+        self.assertEqual(
+            {p.pk for p in res_mozo_probe['pedidos']},
+            {self.p_pendiente.pk, self.p_completado.pk, self.p_anulado.pk},
+        )
+
+        # Cocina ve solo Pendiente y En preparación
+        res_cocina = consultar_pedidos(usuario=self.cocina)
+        self.assertEqual(
+            {p.pk for p in res_cocina['pedidos']},
+            {self.p_pendiente.pk, self.p_prep.pk},
+        )
+        res_cocina_ajeno = consultar_pedidos(usuario=self.cocina, numero_pedido=self.p_cerrado.pk)
+        self.assertEqual(res_cocina_ajeno['pedidos'].count(), 0)
+
+        # Caja ve solo Entregado y Cerrado
+        res_caja = consultar_pedidos(usuario=self.caja)
+        self.assertEqual(
+            {p.pk for p in res_caja['pedidos']},
+            {self.p_entregado.pk, self.p_cerrado.pk},
+        )
+        res_caja_ajeno = consultar_pedidos(usuario=self.caja, numero_pedido=self.p_pendiente.pk)
+        self.assertEqual(res_caja_ajeno['pedidos'].count(), 0)
+
+    def test_validaciones_estado_numero_y_rango_fechas_creacion(self):
+        # Estados prohibidos por rol y estado inexistente
+        with self.assertRaises(ErrorReglaNegocio):
+            consultar_pedidos(usuario=self.cocina, estado=EstadoPedido.CERRADO)
+        with self.assertRaises(ErrorReglaNegocio):
+            consultar_pedidos(usuario=self.caja, estado=EstadoPedido.PENDIENTE)
+        with self.assertRaises(ErrorReglaNegocio):
+            consultar_pedidos(usuario=self.admin, estado='INVENTADO')
+
+        # Números inválidos
+        for invalido in (0, -3, 'abc', 1.5, True):
+            with self.assertRaises(ErrorReglaNegocio):
+                consultar_pedidos(usuario=self.admin, numero_pedido=invalido)
+
+        # Fechas inválidas e invertidas
+        hoy = timezone.localdate()
+        ayer = hoy - timedelta(days=1)
+        with self.assertRaises(ErrorReglaNegocio):
+            consultar_pedidos(usuario=self.admin, fecha_inicio='2026-02-30')
+        with self.assertRaises(ErrorReglaNegocio):
+            consultar_pedidos(usuario=self.admin, fecha_fin='no-es-fecha')
+        with self.assertRaises(ErrorReglaNegocio):
+            consultar_pedidos(usuario=self.admin, fecha_inicio=hoy, fecha_fin=ayer)
+
+        # Rango exacto inclusivo local 00:00..23:59 y extremos únicos
+        res_ayer = consultar_pedidos(usuario=self.admin, fecha_inicio=ayer, fecha_fin=ayer)
+        self.assertEqual({p.pk for p in res_ayer['pedidos']}, {self.p_entregado.pk, self.p_cerrado.pk})
+
+        res_desde_hoy = consultar_pedidos(usuario=self.admin, fecha_inicio=hoy)
+        self.assertEqual(res_desde_hoy['pedidos'].count(), 4)
+
+        res_hasta_ayer = consultar_pedidos(usuario=self.admin, fecha_fin=ayer.isoformat())
+        self.assertEqual({p.pk for p in res_hasta_ayer['pedidos']}, {self.p_entregado.pk, self.p_cerrado.pk})
+
+    def test_rf6_desactivados_y_ordenamiento_por_todas_las_columnas(self):
+        # Con incluir_desactivados=False, filtros específicos de mesa/mozo desactivado se limpian con aviso
+        res_limpio = consultar_pedidos(
+            usuario=self.admin,
+            mesa_id=self.mesa_historica.pk,
+            mozo_id=self.mozo_retirado.pk,
+            incluir_desactivados=False,
+        )
+        self.assertTrue(res_limpio['limpio_desactivados'])
+        self.assertEqual(len(res_limpio['avisos']), 2)
+        self.assertIsNone(res_limpio['filtros_limpios']['mesa_id'])
+        self.assertIsNone(res_limpio['filtros_limpios']['mozo_id'])
+        # Historial general sigue incluyendo el pedido de la mesa/mozo desactivados
+        self.assertEqual(res_limpio['pedidos'].count(), 6)
+
+        # Con incluir_desactivados=True sí filtra por la mesa y mozo desactivados sin avisos
+        res_desact = consultar_pedidos(
+            usuario=self.admin,
+            mesa_id=self.mesa_historica.pk,
+            mozo_id=self.mozo_retirado.pk,
+            incluir_desactivados=True,
+        )
+        self.assertFalse(res_desact['limpio_desactivados'])
+        self.assertEqual(res_desact['avisos'], [])
+        self.assertEqual([p.pk for p in res_desact['pedidos']], [self.p_cerrado.pk])
+
+        # Ordenamiento por cada columna de la lista blanca + Paginator sin fallos
+        res_total_desc = consultar_pedidos(usuario=self.admin, ordenar='total', direccion='desc')
+        self.assertEqual(res_total_desc['pedidos'].first().total_mostrado, Decimal('120.00'))
+        for columna in (
+            'numero',
+            'mesa',
+            'mozo',
+            'estado',
+            'creado_en',
+            'cerrado_en',
+            'metodo_pago',
+            'total',
+        ):
+            for direccion in ('asc', 'desc'):
+                res_ord = consultar_pedidos(
+                    usuario=self.admin,
+                    ordenar=columna,
+                    direccion=direccion,
+                )
+                self.assertEqual((res_ord['orden_actual'], res_ord['direccion_actual']), (columna, direccion))
+                paginador = Paginator(res_ord['pedidos'], 10)
+                self.assertEqual(paginador.get_page(1).object_list.__len__(), 6)
+
+        # Columna insegura vuelve al orden por defecto y resolver_orden reexportado funciona
+        res_inseguro = consultar_pedidos(usuario=self.admin, ordenar='total; DROP TABLE')
+        self.assertEqual(res_inseguro['orden_actual'], '')
+        self.assertEqual(res_inseguro['pedidos'].first().pk, self.p_anulado.pk)
+        criterios, col, _ = resolver_orden('numero', 'desc', {'numero': 'id'}, ('-creado_en', '-id'))
+        self.assertEqual((criterios, col), (('-id', '-id'), 'numero'))
+
+
+class ReportesAvanzadosServiciosTests(TestCase):
+    """Pruebas unitarias para filtros avanzados, cálculo por producto y orden en reportes (RF-5–RF-7)."""
+
+    def setUp(self):
+        self.mozo_1 = crear_usuario(
+            nombre_usuario='mozo_rep1',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.mozo_2 = crear_usuario(
+            nombre_usuario='mozo_rep2',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cajero = crear_usuario(
+            nombre_usuario='cajero_rep_av',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+        self.mesa_1 = crear_mesa(identificador='Mesa RA1', capacidad=4)
+        self.mesa_2 = crear_mesa(identificador='Mesa RA2', capacidad=4)
+        self.pizza = crear_producto(nombre='Pizza Especial', precio=Decimal('30.00'))
+        self.bebida = crear_producto(nombre='Limonada', precio=Decimal('10.00'))
+
+    def _cerrar(self, mesa, mozo, items, metodo_pago, cierre_dt=None):
+        ped = abrir_pedido(mesa_id=mesa.pk, mozo=mozo, items=items)
+        for det in ped.detalles.all():
+            iniciar_preparacion_plato(detalle_id=det.pk)
+            completar_plato(detalle_id=det.pk)
+        marcar_entregado(pedido_id=ped.pk)
+        cerrado = cobrar_y_cerrar(pedido_id=ped.pk, cajero=self.cajero, metodo_pago=metodo_pago)
+        if cierre_dt is not None:
+            Pedido.objects.filter(pk=cerrado.pk).update(cerrado_en=cierre_dt)
+            cerrado.refresh_from_db()
+        return cerrado
+
+    def test_filtros_combinados_calculo_aislado_producto_y_exclusion_no_cerrados(self):
+        hoy = timezone.localdate()
+        ayer = hoy - timedelta(days=1)
+        zona = timezone.get_current_timezone()
+        cierre_ayer = timezone.make_aware(datetime.combine(ayer, time(15, 0)), zona)
+        cierre_hoy = timezone.make_aware(datetime.combine(hoy, time(12, 0)), zona)
+
+        # Comanda 1 (hoy, mesa_1, mozo_1, TARJETA): 2x Pizza (60.00) + 3x Limonada (30.00) = 90.00
+        self._cerrar(
+            self.mesa_1,
+            self.mozo_1,
+            [
+                {'producto_id': self.pizza.pk, 'cantidad': 2},
+                {'producto_id': self.bebida.pk, 'cantidad': 3},
+            ],
+            MetodoPago.TARJETA,
+            cierre_dt=cierre_hoy,
+        )
+        # Comanda 2 (ayer, mesa_2, mozo_2, EFECTIVO): 1x Pizza (30.00)
+        self._cerrar(
+            self.mesa_2,
+            self.mozo_2,
+            [{'producto_id': self.pizza.pk, 'cantidad': 1}],
+            MetodoPago.EFECTIVO,
+            cierre_dt=cierre_ayer,
+        )
+
+        # Actualizamos precio actual de Pizza y cerramos Comanda 3 hoy @ 35.00 (RNF-4)
+        editar_producto(
+            producto_id=self.pizza.pk,
+            nombre='Pizza Especial',
+            precio=Decimal('35.00'),
+            activo=True,
+        )
+        self._cerrar(
+            self.mesa_1,
+            self.mozo_1,
+            [{'producto_id': self.pizza.pk, 'cantidad': 1}],
+            MetodoPago.EFECTIVO,
+            cierre_dt=cierre_hoy,
+        )
+
+        # Pedidos no cerrados (PENDIENTE y ANULADO) no deben afectar métricas ni listado
+        abrir_pedido(
+            mesa_id=self.mesa_2.pk,
+            mozo=self.mozo_2,
+            items=[{'producto_id': self.pizza.pk, 'cantidad': 5}],
+        )
+        mesa_anul = crear_mesa(identificador='Mesa Anul Rep', capacidad=2)
+        p_anul = abrir_pedido(
+            mesa_id=mesa_anul.pk,
+            mozo=self.mozo_1,
+            items=[{'producto_id': self.bebida.pk, 'cantidad': 4}],
+        )
+        anular_pedido(pedido_id=p_anul.pk)
+
+        # Combinación Y sin producto_id
+        rep_y = generar_reporte_ventas(
+            fecha_inicio=ayer,
+            fecha_fin=hoy,
+            metodo_pago=MetodoPago.EFECTIVO,
+            mesa_id=self.mesa_1.pk,
+            mozo_id=self.mozo_1.pk,
+        )
+        self.assertEqual(rep_y['cantidad_comandas'], 1)
+        self.assertEqual(rep_y['total_vendido'], Decimal('35.00'))
+        self.assertIsNone(rep_y['producto_filtrado'])
+
+        # Cálculo aislado por producto en comandas mixtas conservando precios históricos (60.00 + 35.00)
+        rep_prod = generar_reporte_ventas(
+            fecha_inicio=hoy,
+            fecha_fin=hoy,
+            producto_id=self.pizza.pk,
+        )
+        self.assertEqual(rep_prod['cantidad_comandas'], 2)
+        self.assertEqual(rep_prod['total_vendido'], Decimal('95.00'))
+        self.assertEqual(rep_prod['producto_filtrado'], 'Pizza Especial')
+        self.assertEqual(len(rep_prod['platos_vendidos']), 1)
+        self.assertEqual(rep_prod['platos_vendidos'][0]['unidades_vendidas'], 3)
+        self.assertEqual(rep_prod['platos_vendidos'][0]['monto_recaudado'], Decimal('95.00'))
+
+        # Producto + método de pago combinados
+        rep_prod_tarjeta = generar_reporte_ventas(
+            fecha_inicio=hoy,
+            fecha_fin=hoy,
+            metodo_pago=MetodoPago.TARJETA,
+            producto_id=self.pizza.pk,
+        )
+        self.assertEqual(rep_prod_tarjeta['cantidad_comandas'], 1)
+        self.assertEqual(rep_prod_tarjeta['total_vendido'], Decimal('60.00'))
+
+    def test_desactivados_rf6_extremos_unicos_ordenamiento_y_errores(self):
+        hoy = timezone.localdate()
+        ayer = hoy - timedelta(days=1)
+        zona = timezone.get_current_timezone()
+        cierre_ayer = timezone.make_aware(datetime.combine(ayer, time(18, 0)), zona)
+        cierre_hoy = timezone.make_aware(datetime.combine(hoy, time(11, 0)), zona)
+
+        mesa_baja = crear_mesa(identificador='Mesa Baja Rep', capacidad=2)
+        mozo_baja = crear_usuario(
+            nombre_usuario='mozo_baja_rep',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        prod_baja = crear_producto(nombre='Postre Baja', precio=Decimal('25.00'))
+
+        self._cerrar(
+            mesa_baja,
+            mozo_baja,
+            [{'producto_id': prod_baja.pk, 'cantidad': 1}],
+            MetodoPago.YAPE_PLIN,
+            cierre_dt=cierre_ayer,
+        )
+        self._cerrar(
+            self.mesa_1,
+            self.mozo_1,
+            [{'producto_id': self.bebida.pk, 'cantidad': 5}],
+            MetodoPago.EFECTIVO,
+            cierre_dt=cierre_hoy,
+        )
+
+        retirar_o_eliminar_mesa(mesa_id=mesa_baja.pk)
+        retirar_o_eliminar_producto(producto_id=prod_baja.pk)
+        mozo_baja.is_active = False
+        mozo_baja.save(update_fields=['is_active'])
+
+        # RF-6: sin filtro específico conserva historial; con IDs desactivados y toggle apagado limpia los 3
+        rep_limpio = generar_reporte_ventas(
+            fecha_inicio=ayer,
+            fecha_fin=hoy,
+            mesa_id=mesa_baja.pk,
+            mozo_id=mozo_baja.pk,
+            producto_id=prod_baja.pk,
+            incluir_desactivados=False,
+        )
+        self.assertTrue(rep_limpio['limpio_desactivados'])
+        self.assertEqual(len(rep_limpio['avisos']), 3)
+        self.assertEqual(rep_limpio['cantidad_comandas'], 2)
+        self.assertEqual(rep_limpio['total_vendido'], Decimal('75.00'))
+
+        # RF-6 con toggle encendido filtra exactamente por los desactivados
+        rep_desact = generar_reporte_ventas(
+            fecha_inicio=ayer,
+            fecha_fin=hoy,
+            mesa_id=mesa_baja.pk,
+            mozo_id=mozo_baja.pk,
+            producto_id=prod_baja.pk,
+            incluir_desactivados=True,
+        )
+        self.assertFalse(rep_desact['limpio_desactivados'])
+        self.assertEqual(rep_desact['avisos'], [])
+        self.assertEqual(rep_desact['cantidad_comandas'], 1)
+        self.assertEqual(rep_desact['total_vendido'], Decimal('25.00'))
+        self.assertEqual(rep_desact['producto_filtrado'], 'Postre Baja')
+
+        # Extremos únicos de fecha
+        rep_desde_ayer = generar_reporte_ventas(fecha_inicio=ayer, fecha_fin=None)
+        self.assertEqual(rep_desde_ayer['cantidad_comandas'], 2)
+        rep_hasta_ayer = generar_reporte_ventas(fecha_inicio=None, fecha_fin=ayer)
+        self.assertEqual(rep_hasta_ayer['cantidad_comandas'], 1)
+
+        # Ordenamiento por todas las columnas válidas y columna inválida segura
+        for col in ('producto', 'unidades', 'monto'):
+            for dir_ord in ('asc', 'desc'):
+                rep_ord = generar_reporte_ventas(
+                    fecha_inicio=ayer,
+                    fecha_fin=hoy,
+                    ordenar=col,
+                    direccion=dir_ord,
+                )
+                self.assertEqual((rep_ord['orden_actual'], rep_ord['direccion_actual']), (col, dir_ord))
+
+        rep_asc_nombre = generar_reporte_ventas(
+            fecha_inicio=ayer,
+            fecha_fin=hoy,
+            ordenar='producto',
+            direccion='asc',
+        )
+        self.assertEqual(
+            [p['producto__nombre'] for p in rep_asc_nombre['platos_vendidos']],
+            ['Limonada', 'Postre Baja'],
+        )
+        rep_asc_monto = generar_reporte_ventas(
+            fecha_inicio=ayer,
+            fecha_fin=hoy,
+            ordenar='monto',
+            direccion='asc',
+        )
+        self.assertEqual(
+            [p['producto__nombre'] for p in rep_asc_monto['platos_vendidos']],
+            ['Postre Baja', 'Limonada'],
+        )
+        rep_inv_col = generar_reporte_ventas(
+            fecha_inicio=ayer,
+            fecha_fin=hoy,
+            ordenar='password',
+        )
+        self.assertEqual(rep_inv_col['orden_actual'], '')
+
+        # Validaciones de error
+        with self.assertRaises(ErrorReglaNegocio):
+            generar_reporte_ventas(metodo_pago='BITCOIN')
+        with self.assertRaises(ErrorReglaNegocio):
+            generar_reporte_ventas(fecha_inicio='2026-02-30')
+        with self.assertRaises(ErrorReglaNegocio):
+            generar_reporte_ventas(mesa_id='abc')
+
+
+class ExportacionServiciosTests(TestCase):
+    """Pruebas unitarias para exportación CSV/Excel/PDF, sanitización y bloqueos (RF-8)."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_exp',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_exp',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_exp',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_exp',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+
+    def _cerrar_pedido(self, mesa, items, metodo_pago=MetodoPago.EFECTIVO):
+        ped = abrir_pedido(mesa_id=mesa.pk, mozo=self.mozo, items=items)
+        for det in ped.detalles.all():
+            iniciar_preparacion_plato(detalle_id=det.pk)
+            completar_plato(detalle_id=det.pk)
+        marcar_entregado(pedido_id=ped.pk)
+        return cobrar_y_cerrar(pedido_id=ped.pk, cajero=self.caja, metodo_pago=metodo_pago)
+
+    def test_sanitizacion_formatos_y_exportacion_consulta_pedidos(self):
+        self.assertEqual(sanitizar_celda('=1+1'), "'=1+1")
+        self.assertEqual(sanitizar_celda('+CMD'), "'+CMD")
+        self.assertEqual(sanitizar_celda('-SUM'), "'-SUM")
+        self.assertEqual(sanitizar_celda('@admin'), "'@admin")
+        self.assertEqual(sanitizar_celda('\tfoo'), "'\tfoo")
+        self.assertEqual(sanitizar_celda('Pizza Jamón'), 'Pizza Jamón')
+
+        mesa_peligrosa = crear_mesa(identificador='=Mesa+1', capacidad=4)
+        mesa_normal = crear_mesa(identificador='Mesa Cañón', capacidad=4)
+        pizza = crear_producto(nombre='Pizza Jamón', precio=Decimal('32.50'))
+
+        # 11 pedidos cerrados + 1 pendiente = 12 pedidos en total (> 10 de paginación)
+        self._cerrar_pedido(mesa_peligrosa, [{'producto_id': pizza.pk, 'cantidad': 1}])
+        for _ in range(10):
+            self._cerrar_pedido(mesa_normal, [{'producto_id': pizza.pk, 'cantidad': 1}])
+        abrir_pedido(mesa_id=mesa_peligrosa.pk, mozo=self.mozo, items=[{'producto_id': pizza.pk, 'cantidad': 1}])
+
+        # CSV utf-8-sig con los 12 pedidos y fórmula neutralizada
+        csv_bytes, ct_csv, nom_csv = exportar_consulta_pedidos_archivo(
+            usuario=self.admin,
+            formato='csv',
+        )
+        self.assertIn('text/csv', ct_csv)
+        self.assertTrue(nom_csv.endswith('.csv'))
+        self.assertTrue(csv_bytes.startswith(b'\xef\xbb\xbf'))
+        filas_csv = list(csv.reader(io.StringIO(csv_bytes.decode('utf-8-sig'))))
+        self.assertEqual(len(filas_csv), 13)  # cabecera + 12 pedidos
+        self.assertEqual(filas_csv[0][0], 'N.° de pedido')
+        self.assertTrue(any("'=Mesa+1" in fila for fila in filas_csv[1:]))
+        self.assertTrue(any('Mesa Cañón' in fila for fila in filas_csv[1:]))
+
+        # Excel legible con openpyxl con los 12 pedidos y fórmula neutralizada
+        xlsx_bytes, ct_xlsx, nom_xlsx = exportar_consulta_pedidos_archivo(
+            usuario=self.admin,
+            formato='excel',
+        )
+        self.assertIn('spreadsheetml', ct_xlsx)
+        self.assertTrue(nom_xlsx.endswith('.xlsx'))
+        wb = load_workbook(io.BytesIO(xlsx_bytes))
+        ws = wb.active
+        self.assertEqual(ws.max_row, 13)
+        valores_xlsx = [fila for fila in ws.iter_rows(values_only=True)]
+        self.assertTrue(any("'=Mesa+1" in fila for fila in valores_xlsx[1:]))
+
+        # PDF válido con fpdf2
+        pdf_bytes, ct_pdf, nom_pdf = exportar_consulta_pedidos_archivo(
+            usuario=self.admin,
+            formato='pdf',
+        )
+        self.assertEqual(ct_pdf, 'application/pdf')
+        self.assertTrue(nom_pdf.endswith('.pdf'))
+        self.assertTrue(pdf_bytes.startswith(b'%PDF-'))
+
+        # Caja solo exporta los 11 cerrados/entregados (excluye el pendiente)
+        csv_caja, _, _ = exportar_consulta_pedidos_archivo(usuario=self.caja, formato='csv')
+        filas_caja = list(csv.reader(io.StringIO(csv_caja.decode('utf-8-sig'))))
+        self.assertEqual(len(filas_caja), 12)  # cabecera + 11 cerrados
+
+        # Mozo/Cocina bloqueados, 0 resultados bloqueado y formato inválido bloqueado
+        for rol_prohibido in (self.mozo, self.cocina):
+            with self.assertRaises(ErrorReglaNegocio):
+                exportar_consulta_pedidos_archivo(usuario=rol_prohibido, formato='csv')
+
+        with self.assertRaises(ErrorReglaNegocio):
+            exportar_consulta_pedidos_archivo(usuario=self.admin, formato='csv', numero_pedido=999999)
+        with self.assertRaises(ErrorReglaNegocio):
+            exportar_consulta_pedidos_archivo(usuario=self.admin, formato='xml')
+
+    def test_exportacion_reporte_ventas_resumen_completo_y_bloqueos(self):
+        mesa = crear_mesa(identificador='Mesa Exp Rep', capacidad=4)
+        productos = [
+            crear_producto(nombre=f'Plato Cañón {i:02d}', precio=Decimal('20.00'))
+            for i in range(1, 12)
+        ]
+        prod_formula = crear_producto(nombre='=Combo+1', precio=Decimal('15.00'))
+        self._cerrar_pedido(
+            mesa,
+            [{'producto_id': p.pk, 'cantidad': 1} for p in productos]
+            + [{'producto_id': prod_formula.pk, 'cantidad': 2}],
+            metodo_pago=MetodoPago.TARJETA,
+        )
+
+        # CSV incluye resumen + 12 platos (> 10 paginación) y neutralización
+        csv_bytes, _, _ = exportar_reporte_ventas_archivo(
+            usuario=self.admin,
+            formato='csv',
+            metodo_pago=MetodoPago.TARJETA,
+            producto_id=prod_formula.pk,
+        )
+        texto_csv = csv_bytes.decode('utf-8-sig')
+        self.assertIn('Período consultado', texto_csv)
+        self.assertIn('Total vendido', texto_csv)
+        self.assertIn('S/ 30.00', texto_csv)
+        self.assertIn("'=Combo+1", texto_csv)
+
+        # Excel completo (12 productos sin paginación)
+        xlsx_bytes, _, _ = exportar_reporte_ventas_archivo(
+            usuario=self.admin,
+            formato='excel',
+        )
+        wb = load_workbook(io.BytesIO(xlsx_bytes))
+        ws = wb.active
+        valores = [fila for fila in ws.iter_rows(values_only=True)]
+        planos = [str(c) for fila in valores for c in fila if c is not None]
+        self.assertIn('Período consultado', planos)
+        self.assertIn("'=Combo+1", planos)
+        self.assertIn('Plato Cañón 11', planos)
+
+        # PDF válido
+        pdf_bytes, _, _ = exportar_reporte_ventas_archivo(
+            usuario=self.admin,
+            formato='pdf',
+        )
+        self.assertTrue(pdf_bytes.startswith(b'%PDF-'))
+
+        # Bloqueos por rol y 0 resultados
+        with self.assertRaises(ErrorReglaNegocio):
+            exportar_reporte_ventas_archivo(usuario=self.caja, formato='csv')
+        with self.assertRaises(ErrorReglaNegocio):
+            exportar_reporte_ventas_archivo(
+                usuario=self.admin,
+                formato='excel',
+                fecha_inicio=timezone.localdate() + timedelta(days=5),
+                fecha_fin=timezone.localdate() + timedelta(days=5),
+            )
 
 
 

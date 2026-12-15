@@ -1,23 +1,41 @@
 {% extends 'base.html' %}
+{% load filtros_tags %}
 
 {% block titulo %}Reportes de Ventas — Pizzería{% endblock %}
 
 {% block contenido %}
 <div class="cabecera-seccion">
     <h1>Reportes de ventas</h1>
+    {% if reporte and reporte.cantidad_comandas > 0 %}
+        <div class="acciones-formulario">
+            <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='csv' %}" class="boton boton-secundario">Exportar CSV</a>
+            <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='excel' %}" class="boton boton-secundario">Exportar Excel</a>
+            <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='pdf' %}" class="boton boton-secundario">Exportar PDF</a>
+        </div>
+    {% endif %}
 </div>
 
 <section class="tarjeta">
-    <form method="get" class="formulario">
+    <form method="get" class="barra-filtros">
+        {% if orden_actual %}
+            <input type="hidden" name="ordenar" value="{{ orden_actual }}">
+            <input type="hidden" name="direccion" value="{{ direccion_actual }}">
+        {% endif %}
+
         {% if formulario.non_field_errors %}
             {{ formulario.non_field_errors }}
         {% endif %}
 
-        <div class="rejilla-tarjetas">
+        <div class="rejilla-filtros">
             {% for campo in formulario %}
-                <div class="campo">
-                    {{ campo.label_tag }}
-                    {{ campo }}
+                <div class="campo{% if campo.widget_type == 'checkbox' %} campo-casilla{% endif %}">
+                    {% if campo.widget_type == 'checkbox' %}
+                        {{ campo }}
+                        {{ campo.label_tag }}
+                    {% else %}
+                        {{ campo.label_tag }}
+                        {{ campo }}
+                    {% endif %}
                     {% if campo.errors %}
                         {{ campo.errors }}
                     {% endif %}
@@ -27,7 +45,7 @@
 
         <div class="acciones-formulario">
             <button type="submit" class="boton boton-primario">Consultar reporte</button>
-            <a href="{% url 'pizzeria:reportes_ventas' %}" class="boton boton-secundario">Ver hoy</a>
+            <a href="{% url 'pizzeria:reportes_ventas' %}" class="boton boton-secundario">Limpiar filtros</a>
         </div>
     </form>
 </section>
@@ -36,7 +54,17 @@
     <section class="rejilla-tarjetas">
         <article class="tarjeta">
             <p class="campo-ayuda">Período consultado</p>
-            <p><strong>{{ reporte.fecha_inicio|date:"d/m/Y" }} — {{ reporte.fecha_fin|date:"d/m/Y" }}</strong></p>
+            <p>
+                <strong>
+                    {% if reporte.fecha_inicio and reporte.fecha_fin %}
+                        {{ reporte.fecha_inicio|date:"d/m/Y" }} — {{ reporte.fecha_fin|date:"d/m/Y" }}
+                    {% elif reporte.fecha_inicio %}
+                        Desde {{ reporte.fecha_inicio|date:"d/m/Y" }}
+                    {% elif reporte.fecha_fin %}
+                        Hasta {{ reporte.fecha_fin|date:"d/m/Y" }}
+                    {% endif %}
+                </strong>
+            </p>
         </article>
         <article class="tarjeta">
             <p class="campo-ayuda">Comandas cerradas</p>
@@ -48,22 +76,42 @@
         </article>
     </section>
 
+    {% if reporte.producto_filtrado %}
+        <p class="mensaje mensaje-info">
+            Nota aclaratoria: al filtrar por <strong>{{ reporte.producto_filtrado }}</strong>, el total vendido
+            refleja únicamente lo recaudado por ese producto y la cantidad de comandas cuenta las comandas cerradas
+            que lo incluyen.
+        </p>
+    {% endif %}
+
     <section class="tarjeta">
         <h2>Platos más vendidos</h2>
         {% if reporte.cantidad_comandas == 0 %}
-            <p class="campo-ayuda">No existen comandas cerradas en el rango de fechas seleccionado.</p>
+            <p class="campo-ayuda">No existen comandas cerradas en el rango de fechas y filtros seleccionados.</p>
         {% else %}
             <div class="tabla-contenedor">
                 <table class="tabla">
                     <thead>
                         <tr>
-                            <th>Producto</th>
-                            <th>Unidades vendidas</th>
-                            <th>Monto recaudado</th>
+                            <th>
+                                <a href="{% url_ordenamiento 'producto' orden_actual direccion_actual %}" class="enlace-orden">
+                                    Producto{% indicador_orden 'producto' orden_actual direccion_actual %}
+                                </a>
+                            </th>
+                            <th>
+                                <a href="{% url_ordenamiento 'unidades' orden_actual direccion_actual %}" class="enlace-orden">
+                                    Unidades vendidas{% indicador_orden 'unidades' orden_actual direccion_actual %}
+                                </a>
+                            </th>
+                            <th>
+                                <a href="{% url_ordenamiento 'monto' orden_actual direccion_actual %}" class="enlace-orden">
+                                    Monto recaudado{% indicador_orden 'monto' orden_actual direccion_actual %}
+                                </a>
+                            </th>
                         </tr>
                     </thead>
                     <tbody>
-                        {% for plato in reporte.platos_vendidos %}
+                        {% for plato in platos_pagina %}
                             <tr>
                                 <td>
                                     {{ plato.producto__nombre }}
@@ -78,6 +126,10 @@
                     </tbody>
                 </table>
             </div>
+
+            {% if pagina_obj and pagina_obj.paginator.count > 0 %}
+                {% include 'pizzeria/parciales/paginacion.html' with pagina_obj=pagina_obj %}
+            {% endif %}
         {% endif %}
     </section>
 {% endif %}

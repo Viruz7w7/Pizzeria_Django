@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .vistas import administracion, caja, cocina, mozo
+from .vistas import administracion, caja, cocina, consultas, mozo
 
 app_name = 'pizzeria'
 
@@ -41,6 +41,11 @@ urlpatterns = [
         'administracion/reportes/',
         administracion.reportes_ventas,
         name='reportes_ventas',
+    ),
+    path(
+        'administracion/reportes/exportar/',
+        administracion.exportar_reporte_ventas,
+        name='exportar_reporte_ventas',
     ),
     path('mozo/mesas/', mozo.tablero_mesas, name='tablero_mozo'),
     path(
@@ -89,5 +94,11 @@ urlpatterns = [
         'caja/pedidos/<int:pedido_id>/cobrar/',
         caja.cobrar_pedido_vista,
         name='cobrar_pedido',
+    ),
+    path('pedidos/consulta/', consultas.consulta_pedidos, name='consulta_pedidos'),
+    path(
+        'pedidos/consulta/exportar/',
+        consultas.exportar_consulta_pedidos,
+        name='exportar_consulta_pedidos',
     ),
 ]

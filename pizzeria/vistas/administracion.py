@@ -2,6 +2,13 @@ from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
+from Pizzeria_django.utilidades import (
+    limpiar_get_desactivados,
+    paginar_consulta,
+    redirigir_error_exportacion,
+    respuesta_archivo_descargable,
+)
+
 from cuentas.decoradores import requiere_rol
 from cuentas.models import RolUsuario
 from pizzeria.forms import (
@@ -18,6 +25,7 @@ from pizzeria.servicios import (
     crear_producto,
     editar_mesa,
     editar_producto,
+    exportar_reporte_ventas_archivo,
     generar_reporte_ventas,
     listar_mesas_filtradas,
     listar_productos_filtrados,
@@ -329,28 +337,74 @@ def retirar_producto_vista(request, producto_id):
 
 @requiere_rol(RolUsuario.ADMINISTRACION)
 def reportes_ventas(request):
-    """Muestra el resumen de ventas cerradas y platos más vendidos filtrados por fecha."""
-    reporte = None
-    hay_filtro = 'fecha_inicio' in request.GET or 'fecha_fin' in request.GET
+    """Muestra ventas cerradas filtrables, cálculo por producto, ordenamiento y paginación 10/pág."""
+    incluir_desactivados = bool(request.GET.get('incluir_desactivados'))
+    ordenar = request.GET.get('ordenar', '')
+    direccion = request.GET.get('direccion', 'asc')
 
-    if hay_filtro:
-        formulario = FormularioFiltroReporte(request.GET)
+    reporte = None
+    pagina_obj = None
+
+    if request.GET:
+        formulario = FormularioFiltroReporte(
+            request.GET,
+            incluir_desactivados=incluir_desactivados,
+        )
         if formulario.is_valid():
+            datos = formulario.cleaned_data
             try:
                 reporte = generar_reporte_ventas(
-                    fecha_inicio=formulario.cleaned_data.get('fecha_inicio'),
-                    fecha_fin=formulario.cleaned_data.get('fecha_fin'),
+                    fecha_inicio=datos.get('fecha_inicio'),
+                    fecha_fin=datos.get('fecha_fin'),
+                    metodo_pago=datos.get('metodo_pago', ''),
+                    mesa_id=datos.get('mesa'),
+                    mozo_id=datos.get('mozo'),
+                    producto_id=datos.get('producto'),
+                    incluir_desactivados=bool(datos.get('incluir_desactivados')),
+                    ordenar=ordenar,
+                    direccion=direccion,
                 )
             except ErrorReglaNegocio as error:
                 formulario.add_error(None, str(error))
+            else:
+                if reporte['limpio_desactivados']:
+                    parametros = limpiar_get_desactivados(
+                        request,
+                        reporte['filtros_limpios'],
+                        {
+                            'mesa': 'mesa_id',
+                            'mozo': 'mozo_id',
+                            'producto': 'producto_id',
+                        },
+                    )
+                    formulario = FormularioFiltroReporte(
+                        parametros or None,
+                        initial={
+                            'fecha_inicio': reporte['fecha_inicio'],
+                            'fecha_fin': reporte['fecha_fin'],
+                        },
+                        incluir_desactivados=incluir_desactivados,
+                    )
+                for aviso in reporte['avisos']:
+                    messages.info(request, aviso)
     else:
         reporte = generar_reporte_ventas()
         formulario = FormularioFiltroReporte(
             initial={
                 'fecha_inicio': reporte['fecha_inicio'],
                 'fecha_fin': reporte['fecha_fin'],
-            }
+            },
+            incluir_desactivados=False,
         )
+
+    if reporte is not None:
+        pagina_obj, aviso_pagina = paginar_consulta(
+            reporte['platos_vendidos'],
+            request.GET.get('pagina'),
+            por_pagina=10,
+        )
+        if aviso_pagina:
+            messages.info(request, aviso_pagina)
 
     return render(
         request,
@@ -358,6 +412,47 @@ def reportes_ventas(request):
         {
             'formulario': formulario,
             'reporte': reporte,
+            'pagina_obj': pagina_obj,
+            'platos_pagina': pagina_obj.object_list if pagina_obj is not None else [],
+            'orden_actual': reporte['orden_actual'] if reporte is not None else '',
+            'direccion_actual': reporte['direccion_actual'] if reporte is not None else 'asc',
         },
     )
+
+
+@requiere_rol(RolUsuario.ADMINISTRACION)
+def exportar_reporte_ventas(request):
+    """Exporta resumen y tabla completa del reporte de ventas en CSV, Excel o PDF."""
+    incluir_desactivados = bool(request.GET.get('incluir_desactivados'))
+    formato = request.GET.get('formato', '')
+    ordenar = request.GET.get('ordenar', '')
+    direccion = request.GET.get('direccion', 'asc')
+
+    formulario = FormularioFiltroReporte(
+        request.GET or None,
+        incluir_desactivados=incluir_desactivados,
+    )
+    if request.GET and not formulario.is_valid():
+        errores = [err for lista in formulario.errors.values() for err in lista]
+        return redirigir_error_exportacion(request, 'pizzeria:reportes_ventas', errores)
+
+    datos = formulario.cleaned_data if request.GET else {}
+    try:
+        contenido, content_type, nombre_archivo = exportar_reporte_ventas_archivo(
+            usuario=request.user,
+            formato=formato,
+            fecha_inicio=datos.get('fecha_inicio'),
+            fecha_fin=datos.get('fecha_fin'),
+            metodo_pago=datos.get('metodo_pago', ''),
+            mesa_id=datos.get('mesa'),
+            mozo_id=datos.get('mozo'),
+            producto_id=datos.get('producto'),
+            incluir_desactivados=bool(datos.get('incluir_desactivados')),
+            ordenar=ordenar,
+            direccion=direccion,
+        )
+    except ErrorReglaNegocio as error:
+        return redirigir_error_exportacion(request, 'pizzeria:reportes_ventas', [str(error)])
+
+    return respuesta_archivo_descargable(contenido, content_type, nombre_archivo)
 

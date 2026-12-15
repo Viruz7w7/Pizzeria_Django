@@ -46,3 +46,19 @@ def indicador_orden(columna, orden_actual='', direccion_actual='asc'):
     if orden_actual != columna:
         return ''
     return ' ↑' if direccion_actual == 'asc' else ' ↓'
+
+
+CLASES_INSIGNIA_PEDIDO = {
+    'PENDIENTE': 'insignia-pendiente',
+    'EN_PREPARACION': 'insignia-preparacion',
+    'COMPLETADO': 'insignia-completado',
+    'ENTREGADO': 'insignia-entregado',
+    'CERRADO': 'insignia-cerrado',
+    'ANULADO': 'insignia-anulado',
+}
+
+
+@register.filter
+def insignia_estado_pedido(estado: str) -> str:
+    """Devuelve la clase CSS de insignia correspondiente al estado del pedido."""
+    return CLASES_INSIGNIA_PEDIDO.get(estado, 'insignia-pendiente')
