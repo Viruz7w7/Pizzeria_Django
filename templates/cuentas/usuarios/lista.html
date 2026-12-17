@@ -5,38 +5,48 @@
 
 {% block contenido %}
 <div class="cabecera-seccion">
-    <h1>Gestión de usuarios</h1>
+    <h1 id="titulo-usuarios">Gestión de usuarios</h1>
     <a href="{% url 'cuentas:crear_usuario' %}" class="boton boton-primario">Nuevo usuario</a>
 </div>
 
-<section class="tarjeta">
-    <form method="get" class="barra-filtros">
-        {% if formulario.non_field_errors %}
-            {{ formulario.non_field_errors }}
-        {% endif %}
+<search>
+    <details class="panel-filtros"{% if hay_filtros_activos or formulario.errors or formulario.non_field_errors %} open{% endif %}>
+        <summary class="panel-filtros-resumen">
+            <span class="panel-filtros-titulo">
+                Filtros de búsqueda{% if hay_filtros_activos %} (activos){% endif %}
+            </span>
+            <span class="panel-filtros-indicador">Mostrar / ocultar</span>
+        </summary>
+        <div class="panel-filtros-cuerpo">
+            <form method="get" class="barra-filtros">
+                {% if formulario.non_field_errors %}
+                    {{ formulario.non_field_errors }}
+                {% endif %}
 
-        <div class="rejilla-filtros">
-            {% for campo in formulario %}
-                <div class="campo">
-                    {{ campo.label_tag }}
-                    {{ campo }}
-                    {% if campo.errors %}
-                        {{ campo.errors }}
-                    {% endif %}
+                <div class="rejilla-filtros">
+                    {% for campo in formulario %}
+                        <div class="campo">
+                            {{ campo.label_tag }}
+                            {{ campo }}
+                            {% if campo.errors %}
+                                {{ campo.errors }}
+                            {% endif %}
+                        </div>
+                    {% endfor %}
                 </div>
-            {% endfor %}
-        </div>
 
-        <div class="acciones-formulario">
-            <button type="submit" class="boton boton-primario">Filtrar</button>
-            <a href="{% url 'cuentas:lista_usuarios' %}" class="boton boton-secundario">Limpiar filtros</a>
+                <div class="acciones-formulario">
+                    <button type="submit" class="boton boton-primario">Filtrar</button>
+                    <a href="{% url 'cuentas:lista_usuarios' %}" class="boton boton-secundario">Limpiar filtros</a>
+                </div>
+            </form>
         </div>
-    </form>
-</section>
+    </details>
+</search>
 
 <section class="tarjeta">
-    <div class="tabla-contenedor">
-        <table class="tabla">
+    <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-usuarios">
+        <table class="tabla tabla-responsiva">
             <thead>
                 <tr>
                     <th>
@@ -60,31 +70,54 @@
             <tbody>
                 {% for usuario in usuarios %}
                     <tr>
-                        <td>{{ usuario.username }}</td>
-                        <td>{{ usuario.perfil.get_rol_display }}</td>
-                        <td>
+                        <td data-etiqueta="Usuario">{{ usuario.username }}</td>
+                        <td data-etiqueta="Rol">{{ usuario.perfil.get_rol_display }}</td>
+                        <td data-etiqueta="Estado">
                             {% if usuario.is_active %}
                                 <span class="insignia insignia-activo">Activo</span>
                             {% else %}
                                 <span class="insignia insignia-inactivo">Desactivado</span>
                             {% endif %}
                         </td>
-                        <td>
-                            <a href="{% url 'cuentas:editar_usuario' usuario.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
-                            <a href="{% url 'cuentas:restablecer_contrasena' usuario.pk %}" class="boton boton-secundario boton-pequeno">Contraseña</a>
-                            <form method="post" action="{% url 'cuentas:cambiar_estado_usuario' usuario.pk %}" class="form-en-linea">
-                                {% csrf_token %}
-                                {% if usuario.is_active %}
-                                    <button type="submit" class="boton boton-peligro boton-pequeno">Desactivar</button>
-                                {% else %}
-                                    <button type="submit" class="boton boton-exito boton-pequeno">Activar</button>
-                                {% endif %}
-                            </form>
+                        <td data-etiqueta="Acciones" class="celda-acciones">
+                            <div class="acciones-fila">
+                                <a href="{% url 'cuentas:editar_usuario' usuario.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
+                                <div class="desplegable-contenedor">
+                                    <button
+                                        type="button"
+                                        class="boton boton-secundario boton-pequeno"
+                                        popovertarget="opciones-usuario-{{ usuario.pk }}"
+                                        aria-expanded="false"
+                                        aria-controls="opciones-usuario-{{ usuario.pk }}"
+                                    >
+                                        Opciones <span aria-hidden="true">▾</span>
+                                    </button>
+                                    <div id="opciones-usuario-{{ usuario.pk }}" popover="auto" class="menu-desplegable">
+                                        <a href="{% url 'cuentas:restablecer_contrasena' usuario.pk %}" class="item-menu">Contraseña</a>
+                                        <form
+                                            method="post"
+                                            action="{% url 'cuentas:cambiar_estado_usuario' usuario.pk %}"
+                                            {% if usuario.is_active %}
+                                                data-confirmar="¿Deseas desactivar la cuenta de {{ usuario.username }}? Si tiene sesión activa, se cerrará de inmediato."
+                                                data-confirmar-titulo="Desactivar usuario"
+                                                data-confirmar-boton="Desactivar"
+                                            {% endif %}
+                                        >
+                                            {% csrf_token %}
+                                            {% if usuario.is_active %}
+                                                <button type="submit" class="item-menu item-menu-peligro">Desactivar</button>
+                                            {% else %}
+                                                <button type="submit" class="item-menu">Activar</button>
+                                            {% endif %}
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
                         </td>
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="4">
+                        <td colspan="4" class="celda-vacia">
                             {% if hay_filtros_activos %}
                                 No se encontraron usuarios que coincidan con los filtros aplicados.
                             {% else %}

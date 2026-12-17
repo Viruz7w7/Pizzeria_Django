@@ -344,6 +344,7 @@ def reportes_ventas(request):
 
     reporte = None
     pagina_obj = None
+    hay_filtros_activos = False
 
     if request.GET:
         formulario = FormularioFiltroReporte(
@@ -367,10 +368,22 @@ def reportes_ventas(request):
             except ErrorReglaNegocio as error:
                 formulario.add_error(None, str(error))
             else:
+                filtros_limpios = reporte['filtros_limpios']
+                hay_filtros_activos = any(
+                    (
+                        datos.get('fecha_inicio') is not None,
+                        datos.get('fecha_fin') is not None,
+                        bool(filtros_limpios.get('metodo_pago')),
+                        filtros_limpios.get('mesa_id') is not None,
+                        filtros_limpios.get('mozo_id') is not None,
+                        filtros_limpios.get('producto_id') is not None,
+                        bool(filtros_limpios.get('incluir_desactivados')),
+                    )
+                )
                 if reporte['limpio_desactivados']:
                     parametros = limpiar_get_desactivados(
                         request,
-                        reporte['filtros_limpios'],
+                        filtros_limpios,
                         {
                             'mesa': 'mesa_id',
                             'mozo': 'mozo_id',
@@ -414,6 +427,7 @@ def reportes_ventas(request):
             'reporte': reporte,
             'pagina_obj': pagina_obj,
             'platos_pagina': pagina_obj.object_list if pagina_obj is not None else [],
+            'hay_filtros_activos': hay_filtros_activos,
             'orden_actual': reporte['orden_actual'] if reporte is not None else '',
             'direccion_actual': reporte['direccion_actual'] if reporte is not None else 'asc',
         },

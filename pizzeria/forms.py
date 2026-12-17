@@ -176,7 +176,8 @@ class FormularioCobro(forms.Form):
 
     metodo_pago = forms.ChoiceField(
         label='Método de pago',
-        choices=[('', 'Selecciona un método de pago')] + list(MetodoPago.choices),
+        choices=MetodoPago.choices,
+        widget=forms.RadioSelect,
         error_messages={
             'required': 'Debes seleccionar un método de pago.',
             'invalid_choice': 'Debes seleccionar un método de pago válido.',

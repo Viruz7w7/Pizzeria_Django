@@ -5,43 +5,53 @@
 
 {% block contenido %}
 <div class="cabecera-seccion">
-    <h1>Carta de productos</h1>
+    <h1 id="titulo-carta">Carta de productos</h1>
     <a href="{% url 'pizzeria:crear_producto' %}" class="boton boton-primario">Nuevo producto</a>
 </div>
 
-<section class="tarjeta">
-    <form method="get" class="barra-filtros">
-        {% if orden_actual %}
-            <input type="hidden" name="ordenar" value="{{ orden_actual }}">
-            <input type="hidden" name="direccion" value="{{ direccion_actual }}">
-        {% endif %}
+<search>
+    <details class="panel-filtros"{% if hay_filtros_activos or formulario.errors or formulario.non_field_errors %} open{% endif %}>
+        <summary class="panel-filtros-resumen">
+            <span class="panel-filtros-titulo">
+                Filtros de búsqueda{% if hay_filtros_activos %} (activos){% endif %}
+            </span>
+            <span class="panel-filtros-indicador">Mostrar / ocultar</span>
+        </summary>
+        <div class="panel-filtros-cuerpo">
+            <form method="get" class="barra-filtros">
+                {% if orden_actual %}
+                    <input type="hidden" name="ordenar" value="{{ orden_actual }}">
+                    <input type="hidden" name="direccion" value="{{ direccion_actual }}">
+                {% endif %}
 
-        {% if formulario.non_field_errors %}
-            {{ formulario.non_field_errors }}
-        {% endif %}
+                {% if formulario.non_field_errors %}
+                    {{ formulario.non_field_errors }}
+                {% endif %}
 
-        <div class="rejilla-filtros">
-            {% for campo in formulario %}
-                <div class="campo">
-                    {{ campo.label_tag }}
-                    {{ campo }}
-                    {% if campo.errors %}
-                        {{ campo.errors }}
-                    {% endif %}
+                <div class="rejilla-filtros">
+                    {% for campo in formulario %}
+                        <div class="campo">
+                            {{ campo.label_tag }}
+                            {{ campo }}
+                            {% if campo.errors %}
+                                {{ campo.errors }}
+                            {% endif %}
+                        </div>
+                    {% endfor %}
                 </div>
-            {% endfor %}
-        </div>
 
-        <div class="acciones-formulario">
-            <button type="submit" class="boton boton-primario">Filtrar</button>
-            <a href="{% url 'pizzeria:lista_carta' %}" class="boton boton-secundario">Limpiar filtros</a>
+                <div class="acciones-formulario">
+                    <button type="submit" class="boton boton-primario">Filtrar</button>
+                    <a href="{% url 'pizzeria:lista_carta' %}" class="boton boton-secundario">Limpiar filtros</a>
+                </div>
+            </form>
         </div>
-    </form>
-</section>
+    </details>
+</search>
 
 <section class="tarjeta">
-    <div class="tabla-contenedor">
-        <table class="tabla">
+    <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-carta">
+        <table class="tabla tabla-responsiva">
             <thead>
                 <tr>
                     <th>
@@ -65,32 +75,59 @@
             <tbody>
                 {% for producto in productos %}
                     <tr>
-                        <td>{{ producto.nombre }}</td>
-                        <td>S/ {{ producto.precio|floatformat:2 }}</td>
-                        <td>
+                        <td data-etiqueta="Producto">{{ producto.nombre }}</td>
+                        <td data-etiqueta="Precio unitario">S/ {{ producto.precio|floatformat:2 }}</td>
+                        <td data-etiqueta="Disponibilidad">
                             {% if producto.activo %}
                                 <span class="insignia insignia-activo">Disponible</span>
                             {% else %}
                                 <span class="insignia insignia-inactivo">Desactivado</span>
                             {% endif %}
                         </td>
-                        <td>
-                            <a href="{% url 'pizzeria:editar_producto' producto.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
-                            {% if producto.activo or not producto.tiene_pedidos %}
-                                <form method="post" action="{% url 'pizzeria:retirar_producto' producto.pk %}" class="form-en-linea">
-                                    {% csrf_token %}
-                                    {% if producto.tiene_pedidos %}
-                                        <button type="submit" class="boton boton-peligro boton-pequeno">Desactivar</button>
-                                    {% else %}
-                                        <button type="submit" class="boton boton-peligro boton-pequeno">Eliminar</button>
-                                    {% endif %}
-                                </form>
-                            {% endif %}
+                        <td data-etiqueta="Acciones" class="celda-acciones">
+                            <div class="acciones-fila">
+                                <a href="{% url 'pizzeria:editar_producto' producto.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
+                                {% if producto.activo or not producto.tiene_pedidos %}
+                                    <div class="desplegable-contenedor">
+                                        <button
+                                            type="button"
+                                            class="boton boton-secundario boton-pequeno"
+                                            popovertarget="opciones-producto-{{ producto.pk }}"
+                                            aria-expanded="false"
+                                            aria-controls="opciones-producto-{{ producto.pk }}"
+                                        >
+                                            Opciones <span aria-hidden="true">▾</span>
+                                        </button>
+                                        <div id="opciones-producto-{{ producto.pk }}" popover="auto" class="menu-desplegable">
+                                            <form
+                                                method="post"
+                                                action="{% url 'pizzeria:retirar_producto' producto.pk %}"
+                                                {% if producto.tiene_pedidos %}
+                                                    data-confirmar="¿Deseas desactivar {{ producto.nombre }} de la carta? Los pedidos históricos conservarán su registro."
+                                                    data-confirmar-titulo="Desactivar producto"
+                                                    data-confirmar-boton="Desactivar"
+                                                {% else %}
+                                                    data-confirmar="¿Deseas eliminar definitivamente {{ producto.nombre }} de la carta?"
+                                                    data-confirmar-titulo="Eliminar producto"
+                                                    data-confirmar-boton="Eliminar"
+                                                {% endif %}
+                                            >
+                                                {% csrf_token %}
+                                                {% if producto.tiene_pedidos %}
+                                                    <button type="submit" class="item-menu item-menu-peligro">Desactivar</button>
+                                                {% else %}
+                                                    <button type="submit" class="item-menu item-menu-peligro">Eliminar</button>
+                                                {% endif %}
+                                            </form>
+                                        </div>
+                                    </div>
+                                {% endif %}
+                            </div>
                         </td>
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="4">
+                        <td colspan="4" class="celda-vacia">
                             {% if formulario.errors %}
                                 No se pudieron filtrar los productos. Corrige los errores indicados.
                             {% elif hay_filtros_activos %}

@@ -6,56 +6,77 @@
 {% block contenido %}
 <div class="cabecera-seccion">
     <div>
-        <h1>Consulta de pedidos</h1>
+        <h1 id="titulo-consulta">Consulta de pedidos</h1>
         <p class="campo-ayuda">Vista histórica y operativa de solo lectura según tu rol.</p>
     </div>
     {% if puede_exportar and pagina_obj and pagina_obj.paginator.count > 0 %}
-        <div class="acciones-formulario">
-            <a href="{% url 'pizzeria:exportar_consulta_pedidos' %}?{% query_actualizado reiniciar_pagina=True formato='csv' %}" class="boton boton-secundario">Exportar CSV</a>
-            <a href="{% url 'pizzeria:exportar_consulta_pedidos' %}?{% query_actualizado reiniciar_pagina=True formato='excel' %}" class="boton boton-secundario">Exportar Excel</a>
-            <a href="{% url 'pizzeria:exportar_consulta_pedidos' %}?{% query_actualizado reiniciar_pagina=True formato='pdf' %}" class="boton boton-secundario">Exportar PDF</a>
+        <div class="desplegable-contenedor">
+            <button
+                type="button"
+                class="boton boton-secundario"
+                popovertarget="menu-exportar-consulta"
+                aria-expanded="false"
+                aria-controls="menu-exportar-consulta"
+            >
+                Exportar <span aria-hidden="true">▾</span>
+            </button>
+            <div id="menu-exportar-consulta" popover="auto" class="menu-desplegable">
+                <a href="{% url 'pizzeria:exportar_consulta_pedidos' %}?{% query_actualizado reiniciar_pagina=True formato='csv' %}" class="item-menu">Exportar CSV</a>
+                <a href="{% url 'pizzeria:exportar_consulta_pedidos' %}?{% query_actualizado reiniciar_pagina=True formato='excel' %}" class="item-menu">Exportar Excel</a>
+                <a href="{% url 'pizzeria:exportar_consulta_pedidos' %}?{% query_actualizado reiniciar_pagina=True formato='pdf' %}" class="item-menu">Exportar PDF</a>
+            </div>
         </div>
     {% endif %}
 </div>
 
-<section class="tarjeta">
-    <form method="get" class="barra-filtros">
-        {% if orden_actual %}
-            <input type="hidden" name="ordenar" value="{{ orden_actual }}">
-            <input type="hidden" name="direccion" value="{{ direccion_actual }}">
-        {% endif %}
+<search>
+    <details class="panel-filtros"{% if hay_filtros_activos or formulario.errors or formulario.non_field_errors %} open{% endif %}>
+        <summary class="panel-filtros-resumen">
+            <span class="panel-filtros-titulo">
+                Filtros de búsqueda{% if hay_filtros_activos %} (activos){% endif %}
+            </span>
+            <span class="panel-filtros-indicador">Mostrar / ocultar</span>
+        </summary>
+        <div class="panel-filtros-cuerpo">
+            <form method="get" class="barra-filtros">
+                {% if orden_actual %}
+                    <input type="hidden" name="ordenar" value="{{ orden_actual }}">
+                    <input type="hidden" name="direccion" value="{{ direccion_actual }}">
+                {% endif %}
 
-        {% if formulario.non_field_errors %}
-            {{ formulario.non_field_errors }}
-        {% endif %}
+                {% if formulario.non_field_errors %}
+                    {{ formulario.non_field_errors }}
+                {% endif %}
 
-        <div class="rejilla-filtros">
-            {% for campo in formulario %}
-                <div class="campo{% if campo.widget_type == 'checkbox' %} campo-casilla{% endif %}">
-                    {% if campo.widget_type == 'checkbox' %}
-                        {{ campo }}
-                        {{ campo.label_tag }}
-                    {% else %}
-                        {{ campo.label_tag }}
-                        {{ campo }}
-                    {% endif %}
-                    {% if campo.errors %}
-                        {{ campo.errors }}
-                    {% endif %}
+                <div class="rejilla-filtros">
+                    {% for campo in formulario %}
+                        <div class="campo{% if campo.widget_type == 'checkbox' %} campo-casilla{% endif %}">
+                            {% if campo.widget_type == 'checkbox' %}
+                                {{ campo }}
+                                {{ campo.label_tag }}
+                            {% else %}
+                                {{ campo.label_tag }}
+                                {{ campo }}
+                            {% endif %}
+                            {% if campo.errors %}
+                                {{ campo.errors }}
+                            {% endif %}
+                        </div>
+                    {% endfor %}
                 </div>
-            {% endfor %}
-        </div>
 
-        <div class="acciones-formulario">
-            <button type="submit" class="boton boton-primario">Filtrar</button>
-            <a href="{% url 'pizzeria:consulta_pedidos' %}" class="boton boton-secundario">Limpiar filtros</a>
+                <div class="acciones-formulario">
+                    <button type="submit" class="boton boton-primario">Filtrar</button>
+                    <a href="{% url 'pizzeria:consulta_pedidos' %}" class="boton boton-secundario">Limpiar filtros</a>
+                </div>
+            </form>
         </div>
-    </form>
-</section>
+    </details>
+</search>
 
 <section class="tarjeta">
-    <div class="tabla-contenedor">
-        <table class="tabla">
+    <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-consulta">
+        <table class="tabla tabla-responsiva">
             <thead>
                 <tr>
                     <th>
@@ -103,44 +124,44 @@
             <tbody>
                 {% for pedido in pedidos %}
                     <tr>
-                        <td>#{{ pedido.pk }}</td>
-                        <td>
+                        <td data-etiqueta="N.° de pedido">#{{ pedido.pk }}</td>
+                        <td data-etiqueta="Mesa">
                             {{ pedido.mesa.identificador }}
                             {% if not pedido.mesa.activa %}
                                 <span class="insignia insignia-inactivo">Desactivada</span>
                             {% endif %}
                         </td>
-                        <td>
+                        <td data-etiqueta="Mozo">
                             {{ pedido.mozo.username }}
                             {% if not pedido.mozo.is_active %}
                                 <span class="insignia insignia-inactivo">Desactivado</span>
                             {% endif %}
                         </td>
-                        <td>
+                        <td data-etiqueta="Estado">
                             <span class="insignia {{ pedido.estado|insignia_estado_pedido }}">
                                 {{ pedido.get_estado_display }}
                             </span>
                         </td>
-                        <td>{{ pedido.creado_en|date:"d/m/Y H:i" }}</td>
-                        <td>
+                        <td data-etiqueta="Fecha de creación">{{ pedido.creado_en|date:"d/m/Y H:i" }}</td>
+                        <td data-etiqueta="Fecha de cierre">
                             {% if pedido.cerrado_en %}
                                 {{ pedido.cerrado_en|date:"d/m/Y H:i" }}
                             {% else %}
                                 —
                             {% endif %}
                         </td>
-                        <td>
+                        <td data-etiqueta="Método de pago">
                             {% if pedido.metodo_pago %}
                                 {{ pedido.get_metodo_pago_display }}
                             {% else %}
                                 —
                             {% endif %}
                         </td>
-                        <td>S/ {{ pedido.total_mostrado|floatformat:2 }}</td>
+                        <td data-etiqueta="Total">S/ {{ pedido.total_mostrado|floatformat:2 }}</td>
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="8">
+                        <td colspan="8" class="celda-vacia">
                             {% if formulario.errors %}
                                 No se pudo realizar la consulta de pedidos. Corrige los errores indicados.
                             {% elif hay_filtros_activos %}

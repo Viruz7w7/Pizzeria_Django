@@ -36,11 +36,19 @@ class FormularioInicioSesion(forms.Form):
     nombre_usuario = forms.CharField(
         label='Nombre de usuario',
         max_length=150,
+        widget=forms.TextInput(
+            attrs={
+                'autocomplete': 'username',
+                'autocorrect': 'off',
+                'autocapitalize': 'none',
+                'spellcheck': 'false',
+            }
+        ),
         error_messages={'required': 'Ingresa tu nombre de usuario.'},
     )
     contrasena = forms.CharField(
         label='Contraseña',
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={'autocomplete': 'current-password'}),
         error_messages={'required': 'Ingresa tu contraseña.'},
     )
 
@@ -54,12 +62,20 @@ class FormularioCrearUsuario(forms.Form):
     nombre_usuario = forms.CharField(
         label='Nombre de usuario',
         max_length=150,
+        widget=forms.TextInput(
+            attrs={
+                'autocomplete': 'off',
+                'autocorrect': 'off',
+                'autocapitalize': 'none',
+                'spellcheck': 'false',
+            }
+        ),
         error_messages={'required': 'El nombre de usuario es obligatorio.'},
     )
     contrasena = forms.CharField(
         label='Contraseña',
         min_length=LONGITUD_MINIMA_CONTRASENA,
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}),
         help_text=f'Mínimo {LONGITUD_MINIMA_CONTRASENA} caracteres.',
         error_messages={
             'required': 'La contraseña es obligatoria.',
@@ -70,7 +86,7 @@ class FormularioCrearUsuario(forms.Form):
     )
     confirmar_contrasena = forms.CharField(
         label='Confirmar contraseña',
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}),
         error_messages={'required': 'Confirma la contraseña.'},
     )
     rol = forms.ChoiceField(
@@ -101,6 +117,14 @@ class FormularioEditarUsuario(forms.Form):
     nombre_usuario = forms.CharField(
         label='Nombre de usuario',
         max_length=150,
+        widget=forms.TextInput(
+            attrs={
+                'autocomplete': 'off',
+                'autocorrect': 'off',
+                'autocapitalize': 'none',
+                'spellcheck': 'false',
+            }
+        ),
         error_messages={'required': 'El nombre de usuario es obligatorio.'},
     )
     rol = forms.ChoiceField(
@@ -126,7 +150,7 @@ class FormularioRestablecerContrasena(forms.Form):
     nueva_contrasena = forms.CharField(
         label='Nueva contraseña',
         min_length=LONGITUD_MINIMA_CONTRASENA,
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}),
         help_text=f'Mínimo {LONGITUD_MINIMA_CONTRASENA} caracteres.',
         error_messages={
             'required': 'La nueva contraseña es obligatoria.',
@@ -137,7 +161,7 @@ class FormularioRestablecerContrasena(forms.Form):
     )
     confirmar_contrasena = forms.CharField(
         label='Confirmar nueva contraseña',
-        widget=forms.PasswordInput,
+        widget=forms.PasswordInput(attrs={'autocomplete': 'new-password'}),
         error_messages={'required': 'Confirma la nueva contraseña.'},
     )
 
@@ -155,7 +179,14 @@ class FormularioFiltroUsuarios(forms.Form):
         label='Nombre de usuario',
         max_length=150,
         required=False,
-        widget=forms.TextInput(attrs={'placeholder': 'Buscar por usuario...'}),
+        widget=forms.TextInput(
+            attrs={
+                'placeholder': 'Buscar por usuario...',
+                'autocorrect': 'off',
+                'autocapitalize': 'none',
+                'spellcheck': 'false',
+            }
+        ),
     )
     rol = forms.ChoiceField(
         label='Rol',

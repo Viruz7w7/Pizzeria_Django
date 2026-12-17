@@ -574,3 +574,73 @@ class NavegacionBaseUXTests(TestCase):
         self.assertNotIn('onclick=', html)
 
 
+class UsuariosUXCatalogoTests(TestCase):
+    """Pruebas UX de formularios y catálogo simplificado de Usuarios (T-06)."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_ux6',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_ux6',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+            activo=True,
+        )
+        self.inactivo = crear_usuario(
+            nombre_usuario='inactivo_ux6',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+            activo=False,
+        )
+
+    def test_formularios_login_alta_y_reset_incluyen_atributos_ux_estandar(self):
+        resp_login = self.client.get(reverse('cuentas:iniciar_sesion'))
+        html_login = resp_login.content.decode('utf-8')
+        self.assertIn('autocomplete="username"', html_login)
+        self.assertIn('autocomplete="current-password"', html_login)
+        self.assertIn('autocorrect="off"', html_login)
+        self.assertIn('autocapitalize="none"', html_login)
+        self.assertIn('spellcheck="false"', html_login)
+
+        self.client.force_login(self.admin)
+        resp_crear = self.client.get(reverse('cuentas:crear_usuario'))
+        html_crear = resp_crear.content.decode('utf-8')
+        self.assertIn('autocomplete="off"', html_crear)
+        self.assertIn('autocomplete="new-password"', html_crear)
+        self.assertIn('autocorrect="off"', html_crear)
+        self.assertIn('autocapitalize="none"', html_crear)
+
+        resp_reset = self.client.get(
+            reverse('cuentas:restablecer_contrasena', args=[self.mozo.pk])
+        )
+        self.assertContains(resp_reset, 'autocomplete="new-password"')
+
+    def test_lista_usuarios_filtros_colapsables_popover_y_confirmacion(self):
+        self.client.force_login(self.admin)
+        url = reverse('cuentas:lista_usuarios')
+
+        # Carga inicial: panel cerrado, tabla responsiva, Editar visible, Opciones popover y data-confirmar
+        resp_init = self.client.get(url)
+        self.assertEqual(resp_init.status_code, 200)
+        html = resp_init.content.decode('utf-8')
+        self.assertIn('<search>', html)
+        self.assertIn('<details class="panel-filtros">', html)
+        self.assertIn('class="tabla tabla-responsiva"', html)
+        self.assertIn('tabindex="0" role="region"', html)
+        for etiqueta in ('Usuario', 'Rol', 'Estado', 'Acciones'):
+            self.assertIn(f'data-etiqueta="{etiqueta}"', html)
+        self.assertIn(f'popovertarget="opciones-usuario-{self.mozo.pk}"', html)
+        self.assertIn(f'<div id="opciones-usuario-{self.mozo.pk}" popover="auto" class="menu-desplegable">', html)
+        self.assertIn('data-confirmar-titulo="Desactivar usuario"', html)
+
+        # Filtro activo o inválido abre automáticamente <details>
+        resp_filtro = self.client.get(url, data={'rol': RolUsuario.MOZO})
+        self.assertIn('<details class="panel-filtros" open>', resp_filtro.content.decode('utf-8'))
+
+        resp_err = self.client.get(url, data={'rol': 'INVALIDO'})
+        self.assertIn('<details class="panel-filtros" open>', resp_err.content.decode('utf-8'))
+
+

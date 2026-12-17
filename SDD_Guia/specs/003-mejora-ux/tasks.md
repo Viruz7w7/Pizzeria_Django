@@ -38,17 +38,17 @@
 
 ## Fase 3 — Caja profesional y simplificación de Administración y Consultas (`RF-UX-2`, `RF-UX-4`, `RF-UX-6`, `RF-UX-7`)
 
-- [ ] **T-05: Rediseñar punto de cobro en Caja (`FormularioCobro`, `cobrar_pedido.html` y `tablero_caja.html`)**
+- [x] **T-05: Rediseñar punto de cobro en Caja (`FormularioCobro`, `cobrar_pedido.html` y `tablero_caja.html`)**
   - **Alcance:** `RF-UX-2`, `RF-UX-7`, `RNF-UX-1`, `RNF-UX-3`
   - **Detalle:** Actualizar `FormularioCobro` en `pizzeria/forms.py` usando `widget=forms.RadioSelect` manteniendo los valores de `MetodoPago.choices` y validaciones idénticas. Rediseñar `templates/pizzeria/caja/cobrar_pedido.html` con `.rejilla-cobro` en 2 columnas adaptables (comprobante detallado + total destacado a la izquierda; `<fieldset><legend>` con opciones radio visuales para métodos de pago y confirmación principal a la derecha). Actualizar `templates/pizzeria/caja/tablero_caja.html` con `.tabla-contenedor` accesible y `.tabla-responsiva` (`data-etiqueta`).
   - **Verificación:** Pruebas HTTP en `pizzeria/tests/test_vistas.py` verificando controles `type="radio"` para métodos de pago, diseño `.rejilla-cobro`, `data-etiqueta` y cierre de cuenta sin regresión (`manage.py check` y `manage.py test`).
 
-- [ ] **T-06: Simplificar catálogos administrativos (`usuarios/lista.html`, `mesas_lista.html`, `carta_lista.html`) y formularios de acceso/alta**
+- [x] **T-06: Simplificar catálogos administrativos (`usuarios/lista.html`, `mesas_lista.html`, `carta_lista.html`) y formularios de acceso/alta**
   - **Alcance:** `RF-UX-2`, `RF-UX-4`, `RF-UX-6`, `RNF-UX-3`
   - **Detalle:** Añadir atributos UX estándar (`autocomplete`, `autocorrect="off"`, `autocapitalize="none"`) en `cuentas/forms.py`. Actualizar `templates/cuentas/usuarios/lista.html`, `templates/pizzeria/administracion/mesas_lista.html` y `templates/pizzeria/administracion/carta_lista.html` con: bloque colapsable `<search><details class="panel-filtros"{% if hay_filtros_activos or formulario.errors %} open{% endif %}>`, `.tabla-contenedor` accesible + `.tabla-responsiva` (`data-etiqueta`), botón visible `Editar` + acciones secundarias agrupadas bajo `Opciones ▾` (`popover="auto"`) y `data-confirmar` en formularios `Desactivar`, `Retirar` y `Eliminar`.
   - **Verificación:** Pruebas en `cuentas/tests.py` y `pizzeria/tests/test_vistas.py` verificando apertura/cierre de `<details class="panel-filtros">`, desplegable `Opciones ▾`, `data-confirmar` y `data-etiqueta` (`manage.py check` y `manage.py test`).
 
-- [ ] **T-07: Simplificar `consulta_pedidos.html` y `reportes.html` (filtros colapsables, `Exportar ▾`, tablas responsivas)**
+- [x] **T-07: Simplificar `consulta_pedidos.html` y `reportes.html` (filtros colapsables, `Exportar ▾`, tablas responsivas)**
   - **Alcance:** `RF-UX-2`, `RF-UX-4`, `RNF-UX-1`, `RNF-UX-3`
   - **Detalle:** Actualizar `reportes_ventas` en `pizzeria/vistas/administracion.py` para enviar `hay_filtros_activos` (`True` solo si existe algún criterio activo de fecha, método de pago, mesa, mozo, producto o incluir desactivados; `False` en carga inicial o al navegar páginas/ordenar sin filtros). Actualizar `templates/pizzeria/consultas/consulta_pedidos.html` y `templates/pizzeria/administracion/reportes.html` con `<search><details class="panel-filtros">` (autoabierto con filtros activos o errores), botón desplegable único `Exportar ▾` (`popover="auto"`, visible solo si hay resultados y el rol tiene permiso) agrupando CSV/Excel/PDF, y `.tabla-contenedor` accesible + `.tabla-responsiva` (`data-etiqueta`).
   - **Verificación:** Pruebas HTTP en `pizzeria/tests/test_vistas.py` verificando `Exportar ▾` (Admin/Caja con resultados, oculto si 0 resultados o Mozo/Cocina), apertura automática del panel de filtros y no regresión en paginación/orden/descargas (`manage.py check` y `manage.py test`).
@@ -57,7 +57,7 @@
 
 ## Fase 4 — Pruebas integrales E2E UX y auditoría final (`RNF-UX-1`–`RNF-UX-5`)
 
-- [ ] **T-08: Pruebas integrales E2E de `003-mejora-ux` y auditoría final**
+- [x] **T-08: Pruebas integrales E2E de `003-mejora-ux` y auditoría final**
   - **Alcance:** `Sección 8` de `003-mejora-ux/spec.md`, `constitution.md` (Principios 1–6)
   - **Detalle:** Ampliar `pizzeria/tests/test_flujo_e2e.py` cubriendo la nueva UX de punta a punta entre los 4 roles (`Catálogos ▾`, `aria-current="page"`, Cocina en lista amplia, `-`/`+` y subtotal en vivo, `data-confirmar`, Caja con selección radio en 2 columnas, `<details>` de filtros, `Opciones ▾`, `Exportar ▾`, `static/js/app.js`) sin regresión del MVP ni de `002-filtros-pedidos`. Realizar auditoría verificando español integral, ausencia de librerías/CDNs externos, ausencia de `onclick=` en HTML, ausencia de SQL crudo y cero estado temporal UX en `request.session`.
   - **Verificación final obligatoria:**

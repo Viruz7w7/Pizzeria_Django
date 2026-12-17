@@ -5,43 +5,53 @@
 
 {% block contenido %}
 <div class="cabecera-seccion">
-    <h1>Gestión de mesas</h1>
+    <h1 id="titulo-mesas">Gestión de mesas</h1>
     <a href="{% url 'pizzeria:crear_mesa' %}" class="boton boton-primario">Nueva mesa</a>
 </div>
 
-<section class="tarjeta">
-    <form method="get" class="barra-filtros">
-        {% if orden_actual %}
-            <input type="hidden" name="ordenar" value="{{ orden_actual }}">
-            <input type="hidden" name="direccion" value="{{ direccion_actual }}">
-        {% endif %}
+<search>
+    <details class="panel-filtros"{% if hay_filtros_activos or formulario.errors or formulario.non_field_errors %} open{% endif %}>
+        <summary class="panel-filtros-resumen">
+            <span class="panel-filtros-titulo">
+                Filtros de búsqueda{% if hay_filtros_activos %} (activos){% endif %}
+            </span>
+            <span class="panel-filtros-indicador">Mostrar / ocultar</span>
+        </summary>
+        <div class="panel-filtros-cuerpo">
+            <form method="get" class="barra-filtros">
+                {% if orden_actual %}
+                    <input type="hidden" name="ordenar" value="{{ orden_actual }}">
+                    <input type="hidden" name="direccion" value="{{ direccion_actual }}">
+                {% endif %}
 
-        {% if formulario.non_field_errors %}
-            {{ formulario.non_field_errors }}
-        {% endif %}
+                {% if formulario.non_field_errors %}
+                    {{ formulario.non_field_errors }}
+                {% endif %}
 
-        <div class="rejilla-filtros">
-            {% for campo in formulario %}
-                <div class="campo">
-                    {{ campo.label_tag }}
-                    {{ campo }}
-                    {% if campo.errors %}
-                        {{ campo.errors }}
-                    {% endif %}
+                <div class="rejilla-filtros">
+                    {% for campo in formulario %}
+                        <div class="campo">
+                            {{ campo.label_tag }}
+                            {{ campo }}
+                            {% if campo.errors %}
+                                {{ campo.errors }}
+                            {% endif %}
+                        </div>
+                    {% endfor %}
                 </div>
-            {% endfor %}
-        </div>
 
-        <div class="acciones-formulario">
-            <button type="submit" class="boton boton-primario">Filtrar</button>
-            <a href="{% url 'pizzeria:lista_mesas' %}" class="boton boton-secundario">Limpiar filtros</a>
+                <div class="acciones-formulario">
+                    <button type="submit" class="boton boton-primario">Filtrar</button>
+                    <a href="{% url 'pizzeria:lista_mesas' %}" class="boton boton-secundario">Limpiar filtros</a>
+                </div>
+            </form>
         </div>
-    </form>
-</section>
+    </details>
+</search>
 
 <section class="tarjeta">
-    <div class="tabla-contenedor">
-        <table class="tabla">
+    <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-mesas">
+        <table class="tabla tabla-responsiva">
             <thead>
                 <tr>
                     <th>
@@ -70,31 +80,52 @@
             <tbody>
                 {% for mesa in mesas %}
                     <tr>
-                        <td>{{ mesa.identificador }}</td>
-                        <td>{{ mesa.capacidad }} personas</td>
-                        <td>
+                        <td data-etiqueta="Identificador">{{ mesa.identificador }}</td>
+                        <td data-etiqueta="Capacidad">{{ mesa.capacidad }} personas</td>
+                        <td data-etiqueta="Estado operativo">
                             {% if mesa.estado_operativo == estado_ocupada %}
                                 <span class="insignia insignia-ocupada">Ocupada</span>
                             {% else %}
                                 <span class="insignia insignia-libre">Libre</span>
                             {% endif %}
                         </td>
-                        <td>
+                        <td data-etiqueta="Disponibilidad">
                             {% if mesa.activa %}
                                 <span class="insignia insignia-activo">Activa</span>
                             {% else %}
                                 <span class="insignia insignia-inactivo">Desactivada</span>
                             {% endif %}
                         </td>
-                        <td>
+                        <td data-etiqueta="Acciones" class="celda-acciones">
                             {% if mesa.estado_operativo != estado_ocupada %}
-                                <a href="{% url 'pizzeria:editar_mesa' mesa.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
-                                {% if mesa.activa %}
-                                    <form method="post" action="{% url 'pizzeria:retirar_mesa' mesa.pk %}" class="form-en-linea">
-                                        {% csrf_token %}
-                                        <button type="submit" class="boton boton-peligro boton-pequeno">Retirar / Eliminar</button>
-                                    </form>
-                                {% endif %}
+                                <div class="acciones-fila">
+                                    <a href="{% url 'pizzeria:editar_mesa' mesa.pk %}" class="boton boton-secundario boton-pequeno">Editar</a>
+                                    {% if mesa.activa %}
+                                        <div class="desplegable-contenedor">
+                                            <button
+                                                type="button"
+                                                class="boton boton-secundario boton-pequeno"
+                                                popovertarget="opciones-mesa-{{ mesa.pk }}"
+                                                aria-expanded="false"
+                                                aria-controls="opciones-mesa-{{ mesa.pk }}"
+                                            >
+                                                Opciones <span aria-hidden="true">▾</span>
+                                            </button>
+                                            <div id="opciones-mesa-{{ mesa.pk }}" popover="auto" class="menu-desplegable">
+                                                <form
+                                                    method="post"
+                                                    action="{% url 'pizzeria:retirar_mesa' mesa.pk %}"
+                                                    data-confirmar="¿Deseas retirar o eliminar la mesa {{ mesa.identificador }}? Si tiene historial de pedidos se conservará desactivada."
+                                                    data-confirmar-titulo="Retirar o eliminar mesa"
+                                                    data-confirmar-boton="Continuar"
+                                                >
+                                                    {% csrf_token %}
+                                                    <button type="submit" class="item-menu item-menu-peligro">Retirar / Eliminar</button>
+                                                </form>
+                                            </div>
+                                        </div>
+                                    {% endif %}
+                                </div>
                             {% else %}
                                 <span class="campo-ayuda">En atención (bloqueada hasta cierre)</span>
                             {% endif %}
@@ -102,7 +133,7 @@
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="5">
+                        <td colspan="5" class="celda-vacia">
                             {% if formulario.errors %}
                                 No se pudieron filtrar las mesas. Corrige los errores indicados.
                             {% elif hay_filtros_activos %}

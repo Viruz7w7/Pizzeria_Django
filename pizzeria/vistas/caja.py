@@ -35,7 +35,7 @@ def cobrar_pedido_vista(request, pedido_id):
         )
         return redirect('pizzeria:tablero_caja')
 
-    formulario = FormularioCobro(request.POST or None)
+    formulario = FormularioCobro(request.POST if request.method == 'POST' else None)
     if request.method == 'POST' and formulario.is_valid():
         try:
             pedido_cerrado = cobrar_y_cerrar(

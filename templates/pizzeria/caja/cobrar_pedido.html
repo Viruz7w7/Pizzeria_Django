@@ -4,63 +4,76 @@
 
 {% block contenido %}
 <div class="cabecera-seccion">
-    <h1>Cobrar Pedido #{{ pedido.pk }} — {{ pedido.mesa.identificador }}</h1>
+    <div>
+        <h1>Cobrar Pedido #{{ pedido.pk }} — {{ pedido.mesa.identificador }}</h1>
+        <p class="campo-ayuda">Atendido por: <strong>{{ pedido.mozo.username }}</strong> | Impuestos incluidos en el precio.</p>
+    </div>
     <a href="{% url 'pizzeria:tablero_caja' %}" class="boton boton-secundario">Volver a Caja</a>
 </div>
 
-<section class="tarjeta">
-    <h2>Detalle de consumo</h2>
-    <p class="campo-ayuda">Atendido por: {{ pedido.mozo.username }} | Impuestos incluidos en el precio.</p>
+<div class="rejilla-cobro">
+    <section class="tarjeta" aria-labelledby="titulo-comprobante">
+        <h2 id="titulo-comprobante">Comprobante de consumo</h2>
+        <p class="campo-ayuda">Mesa: <strong>{{ pedido.mesa.identificador }}</strong> | Pedido #{{ pedido.pk }}</p>
 
-    <div class="tabla-contenedor">
-        <table class="tabla">
-            <thead>
-                <tr>
-                    <th>Plato</th>
-                    <th>Precio unitario</th>
-                    <th>Cantidad</th>
-                    <th>Subtotal</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for detalle in pedido.detalles.all %}
+        <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-comprobante">
+            <table class="tabla tabla-responsiva">
+                <thead>
                     <tr>
-                        <td>{{ detalle.nombre_producto }}</td>
-                        <td>S/ {{ detalle.precio_unitario|floatformat:2 }}</td>
-                        <td>{{ detalle.cantidad }}</td>
-                        <td>S/ {{ detalle.subtotal|floatformat:2 }}</td>
+                        <th>Plato</th>
+                        <th>Precio unitario</th>
+                        <th>Cantidad</th>
+                        <th>Subtotal</th>
                     </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    </div>
-
-    <p><strong>Total a cobrar: S/ {{ pedido.total_actual|floatformat:2 }}</strong></p>
-</section>
-
-<section class="tarjeta tarjeta-centrada">
-    <h2>Registrar pago y cerrar cuenta</h2>
-    <form method="post" class="formulario">
-        {% csrf_token %}
-
-        {% if formulario.non_field_errors %}
-            {{ formulario.non_field_errors }}
-        {% endif %}
-
-        {% for campo in formulario %}
-            <div class="campo">
-                {{ campo.label_tag }}
-                {{ campo }}
-                {% if campo.errors %}
-                    {{ campo.errors }}
-                {% endif %}
-            </div>
-        {% endfor %}
-
-        <div class="acciones-formulario">
-            <button type="submit" class="boton boton-exito">Confirmar cobro y cerrar cuenta</button>
-            <a href="{% url 'pizzeria:tablero_caja' %}" class="boton boton-secundario">Cancelar</a>
+                </thead>
+                <tbody>
+                    {% for detalle in pedido.detalles.all %}
+                        <tr>
+                            <td data-etiqueta="Plato">{{ detalle.nombre_producto }}</td>
+                            <td data-etiqueta="Precio unitario">S/ {{ detalle.precio_unitario|floatformat:2 }}</td>
+                            <td data-etiqueta="Cantidad">{{ detalle.cantidad }}</td>
+                            <td data-etiqueta="Subtotal">S/ {{ detalle.subtotal|floatformat:2 }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
-    </form>
-</section>
+
+        <div class="total-cobro-destacado">
+            <span>Total a cobrar</span>
+            <strong>S/ {{ pedido.total_actual|floatformat:2 }}</strong>
+        </div>
+    </section>
+
+    <section class="tarjeta" aria-labelledby="titulo-pago">
+        <h2 id="titulo-pago">Registrar pago y cerrar cuenta</h2>
+        <form method="post" class="formulario">
+            {% csrf_token %}
+
+            {% if formulario.non_field_errors %}
+                {{ formulario.non_field_errors }}
+            {% endif %}
+
+            <fieldset class="grupo-metodos-pago">
+                <legend>{{ formulario.metodo_pago.label }}</legend>
+                <div class="opciones-pago">
+                    {% for opcion in formulario.metodo_pago %}
+                        <label for="{{ opcion.id_for_label }}" class="opcion-pago-tarjeta">
+                            {{ opcion.tag }}
+                            <span>{{ opcion.choice_label }}</span>
+                        </label>
+                    {% endfor %}
+                </div>
+                {% if formulario.metodo_pago.errors %}
+                    {{ formulario.metodo_pago.errors }}
+                {% endif %}
+            </fieldset>
+
+            <div class="acciones-formulario">
+                <button type="submit" class="boton boton-exito">Confirmar cobro y cerrar cuenta</button>
+                <a href="{% url 'pizzeria:tablero_caja' %}" class="boton boton-secundario">Cancelar</a>
+            </div>
+        </form>
+    </section>
+</div>
 {% endblock %}

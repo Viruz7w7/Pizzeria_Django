@@ -4,6 +4,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.contrib.auth.models import User
+from django.contrib.staticfiles import finders
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -339,9 +340,9 @@ class FlujoIntegralE2ETests(TestCase):
             reverse('pizzeria:lista_mesas'),
             data={'busqueda': '  mesa  ', 'capacidad_min': '4', 'ordenar': 'capacidad', 'direccion': 'desc'},
         )
-        self.assertContains(resp_mesas, '<td>Mesa E2 Histórica</td>')
-        self.assertContains(resp_mesas, '<td>Mesa E2A</td>')
-        self.assertNotContains(resp_mesas, '<td>Mesa E2B</td>')
+        self.assertContains(resp_mesas, '<td data-etiqueta="Identificador">Mesa E2 Histórica</td>')
+        self.assertContains(resp_mesas, '<td data-etiqueta="Identificador">Mesa E2A</td>')
+        self.assertNotContains(resp_mesas, '<td data-etiqueta="Identificador">Mesa E2B</td>')
 
         productos_def = [
             ('Pizza Española', '38.00'),
@@ -358,8 +359,8 @@ class FlujoIntegralE2ETests(TestCase):
             reverse('pizzeria:lista_carta'),
             data={'busqueda': 'ESPAÑOLA', 'precio_min': '35.00'},
         )
-        self.assertContains(resp_carta, '<td>Pizza Española</td>')
-        self.assertNotContains(resp_carta, '<td>Limonada</td>')
+        self.assertContains(resp_carta, '<td data-etiqueta="Producto">Pizza Española</td>')
+        self.assertNotContains(resp_carta, '<td data-etiqueta="Producto">Limonada</td>')
 
         mesa_a = Mesa.objects.get(identificador='Mesa E2A')
         mesa_b = Mesa.objects.get(identificador='Mesa E2B')
@@ -434,8 +435,8 @@ class FlujoIntegralE2ETests(TestCase):
         # 4. Consulta multi-rol: Mozo 2 solo ve su pendiente; Cocina solo Pendiente; Caja solo Cerrados
         url_cons = reverse('pizzeria:consulta_pedidos')
         resp_m2 = cli_m2.get(url_cons)
-        self.assertContains(resp_m2, f'<td>#{p_pend.pk}</td>')
-        self.assertNotContains(resp_m2, f'<td>#{p_mixto.pk}</td>')
+        self.assertContains(resp_m2, f'<td data-etiqueta="N.° de pedido">#{p_pend.pk}</td>')
+        self.assertNotContains(resp_m2, f'<td data-etiqueta="N.° de pedido">#{p_mixto.pk}</td>')
         self.assertNotContains(resp_m2, 'Exportar CSV')
         self.assertContains(
             cli_m2.get(url_cons, data={'numero_pedido': p_mixto.pk}),
@@ -447,8 +448,8 @@ class FlujoIntegralE2ETests(TestCase):
         )
 
         resp_coc = cli_coc.get(url_cons)
-        self.assertContains(resp_coc, f'<td>#{p_pend.pk}</td>')
-        self.assertNotContains(resp_coc, f'<td>#{p_anul.pk}</td>')
+        self.assertContains(resp_coc, f'<td data-etiqueta="N.° de pedido">#{p_pend.pk}</td>')
+        self.assertNotContains(resp_coc, f'<td data-etiqueta="N.° de pedido">#{p_anul.pk}</td>')
         self.assertContains(
             cli_coc.get(url_cons, data={'estado': EstadoPedido.CERRADO}),
             'no está permitido para tu rol',
@@ -472,7 +473,7 @@ class FlujoIntegralE2ETests(TestCase):
         self.assertContains(resp_adm_p1, 'Página 1 de 2')
         self.assertContains(resp_adm_p1, '12 registros en total')
         resp_adm_p2 = self.client.get(url_cons, data={'pagina': 2})
-        self.assertContains(resp_adm_p2, f'<td>#{p_mixto.pk}</td>')
+        self.assertContains(resp_adm_p2, f'<td data-etiqueta="N.° de pedido">#{p_mixto.pk}</td>')
 
         # Al desmarcar incluir_desactivados teniendo mesa_hist seleccionada -> limpia automáticamente con aviso
         resp_limp = self.client.get(url_cons, data={'mesa': mesa_hist.pk, 'mozo': mozo_1.pk})
@@ -543,3 +544,191 @@ class FlujoIntegralE2ETests(TestCase):
         )
         self.assertNotIn('Content-Disposition', resp_cero_exp)
         self.assertContains(resp_cero_exp, 'No existen resultados para exportar con los filtros aplicados.')
+
+    def test_flujo_completo_ux_responsiva_multirrol_003(self):
+        self.assertIsNotNone(finders.find('css/estilos.css'))
+        self.assertIsNotNone(finders.find('js/app.js'))
+
+        def assert_html_ux_limpio(html: str):
+            self.assertIn('<script defer src="/static/js/app.js"></script>', html)
+            self.assertIn('<dialog id="dialogo-confirmacion"', html)
+            self.assertNotIn('http://', html)
+            self.assertNotIn('https://', html)
+            self.assertNotIn('onclick=', html)
+
+        # 1. Administración: navegación agrupada Catálogos ▾, filtros colapsables y Opciones popover
+        self.client.force_login(self.admin)
+        for url_adm, texto_sub in (
+            (reverse('cuentas:lista_usuarios'), 'Usuarios'),
+            (reverse('pizzeria:lista_mesas'), 'Mesas'),
+            (reverse('pizzeria:lista_carta'), 'Carta'),
+        ):
+            resp_cat = self.client.get(url_adm)
+            self.assertEqual(resp_cat.status_code, 200)
+            html_cat = resp_cat.content.decode('utf-8')
+            assert_html_ux_limpio(html_cat)
+            self.assertIn('aria-current="true"', html_cat)
+            self.assertContains(
+                resp_cat,
+                f'<a href="{url_adm}" class="enlace-submenu" aria-current="page">{texto_sub}</a>',
+                html=True,
+            )
+            self.assertIn('<details class="panel-filtros">', html_cat)
+            self.assertIn('class="tabla tabla-responsiva"', html_cat)
+
+        for username, rol in (
+            ('mozo_ux_e2e', RolUsuario.MOZO),
+            ('cocina_ux_e2e', RolUsuario.COCINA),
+            ('caja_ux_e2e', RolUsuario.CAJA),
+        ):
+            self.client.post(
+                reverse('cuentas:crear_usuario'),
+                data={
+                    'nombre_usuario': username,
+                    'contrasena': 'password123',
+                    'confirmar_contrasena': 'password123',
+                    'rol': rol,
+                    'activo': 'on',
+                },
+            )
+        self.client.post(
+            reverse('pizzeria:crear_mesa'),
+            data={'identificador': 'Mesa UX E2E', 'capacidad': 4},
+        )
+        self.client.post(
+            reverse('pizzeria:crear_producto'),
+            data={'nombre': 'Pizza Cuatro Estaciones', 'precio': '36.00', 'activo': 'on'},
+        )
+        self.client.post(
+            reverse('pizzeria:crear_producto'),
+            data={'nombre': 'Gaseosa Personal', 'precio': '8.00', 'activo': 'on'},
+        )
+
+        # Verifica popover Opciones ▾ y confirmaciones en catálogos poblados
+        html_u = self.client.get(reverse('cuentas:lista_usuarios')).content.decode('utf-8')
+        self.assertIn('popover="auto" class="menu-desplegable"', html_u)
+        self.assertIn('data-confirmar-titulo="Desactivar usuario"', html_u)
+
+        mesa = Mesa.objects.get(identificador='Mesa UX E2E')
+        pizza = Producto.objects.get(nombre='Pizza Cuatro Estaciones')
+        gaseosa = Producto.objects.get(nombre='Gaseosa Personal')
+
+        cli_mozo, cli_cocina, cli_caja = Client(), Client(), Client()
+        for cli, username in (
+            (cli_mozo, 'mozo_ux_e2e'),
+            (cli_cocina, 'cocina_ux_e2e'),
+            (cli_caja, 'caja_ux_e2e'),
+        ):
+            cli.post(
+                reverse('cuentas:iniciar_sesion'),
+                data={'nombre_usuario': username, 'contrasena': 'password123'},
+            )
+
+        # 2. Mozo: tablero diferenciado, abrir pedido con buscador/subtotal/-/+ y detalle con confirmación
+        resp_m_tab = cli_mozo.get(reverse('pizzeria:tablero_mozo'))
+        html_m_tab = resp_m_tab.content.decode('utf-8')
+        assert_html_ux_limpio(html_m_tab)
+        self.assertIn('tarjeta-mesa-libre', html_m_tab)
+        self.assertContains(
+            resp_m_tab,
+            '<a href="/mozo/mesas/" class="enlace-nav" aria-current="page">Mesas y Pedidos</a>',
+            html=True,
+        )
+
+        resp_abrir_get = cli_mozo.get(reverse('pizzeria:abrir_pedido', args=[mesa.pk]))
+        html_abrir = resp_abrir_get.content.decode('utf-8')
+        self.assertIn('<search class="barra-busqueda-platos">', html_abrir)
+        self.assertIn('role="status" aria-live="polite" data-resumen-pedido', html_abrir)
+        self.assertIn('class="control-cantidad"', html_abrir)
+
+        cli_mozo.post(
+            reverse('pizzeria:abrir_pedido', args=[mesa.pk]),
+            data={f'cantidad_{pizza.pk}': '1', f'cantidad_{gaseosa.pk}': '2'},
+        )
+        pedido = Pedido.objects.get(mesa=mesa)
+        d_pizza = pedido.detalles.get(producto=pizza)
+        d_gaseosa = pedido.detalles.get(producto=gaseosa)
+
+        resp_det = cli_mozo.get(reverse('pizzeria:detalle_pedido', args=[pedido.pk]))
+        html_det = resp_det.content.decode('utf-8')
+        self.assertIn('<details class="panel-secundario">', html_det)
+        self.assertIn('data-confirmar-titulo="Quitar plato"', html_det)
+        self.assertIn('data-confirmar-titulo="Anular pedido"', html_det)
+        self.assertLess(html_det.index('Agregar platos al pedido'), html_det.index('Anular pedido'))
+
+        cli_mozo.post(
+            reverse('pizzeria:editar_cantidad_plato', args=[pedido.pk, d_gaseosa.pk]),
+            data={'cantidad': '1'},
+        )
+        self.assertIn('S/ 44,00', cli_mozo.get(reverse('pizzeria:tablero_mozo')).content.decode('utf-8'))
+
+        # 3. Cocina: rejilla sin tabla comprimida ni scroll horizontal y avance completo
+        resp_coc = cli_cocina.get(reverse('pizzeria:tablero_cocina'))
+        html_coc = resp_coc.content.decode('utf-8')
+        assert_html_ux_limpio(html_coc)
+        self.assertNotIn('<table', html_coc)
+        self.assertIn('class="rejilla-cocina"', html_coc)
+        self.assertIn('class="lista-platos-cocina"', html_coc)
+        for detalle in (d_pizza, d_gaseosa):
+            cli_cocina.post(
+                reverse('pizzeria:avanzar_plato_cocina', args=[detalle.pk]),
+                data={'estado_esperado': EstadoDetalle.NO_PREPARADO},
+            )
+            cli_cocina.post(
+                reverse('pizzeria:avanzar_plato_cocina', args=[detalle.pk]),
+                data={'estado_esperado': EstadoDetalle.EN_PREPARACION},
+            )
+
+        # 4. Mozo: "Marcar como entregado" destacado arriba antes de la tabla
+        resp_det_comp = cli_mozo.get(reverse('pizzeria:detalle_pedido', args=[pedido.pk]))
+        html_det_comp = resp_det_comp.content.decode('utf-8')
+        self.assertIn('Marcar como entregado', html_det_comp)
+        self.assertLess(html_det_comp.index('Marcar como entregado'), html_det_comp.index('Platos de la comanda'))
+        cli_mozo.post(reverse('pizzeria:marcar_entregado', args=[pedido.pk]))
+
+        # 5. Caja: tablero responsivo y cobro en 2 columnas con tarjetas radio
+        resp_caj_tab = cli_caja.get(reverse('pizzeria:tablero_caja'))
+        self.assertIn('class="tabla tabla-responsiva"', resp_caj_tab.content.decode('utf-8'))
+
+        resp_cobro_get = cli_caja.get(reverse('pizzeria:cobrar_pedido', args=[pedido.pk]))
+        html_cobro = resp_cobro_get.content.decode('utf-8')
+        assert_html_ux_limpio(html_cobro)
+        self.assertIn('class="rejilla-cobro"', html_cobro)
+        self.assertIn('class="total-cobro-destacado"', html_cobro)
+        self.assertEqual(html_cobro.count('class="opcion-pago-tarjeta"'), 4)
+        self.assertNotIn('<select name="metodo_pago"', html_cobro)
+        cli_caja.post(
+            reverse('pizzeria:cobrar_pedido', args=[pedido.pk]),
+            data={'metodo_pago': MetodoPago.EFECTIVO},
+        )
+        pedido.refresh_from_db()
+        mesa.refresh_from_db()
+        self.assertEqual(pedido.estado, EstadoPedido.CERRADO)
+        self.assertEqual(mesa.estado_operativo, EstadoMesa.LIBRE)
+
+        # 6. Consultas y Reportes: <details>, Exportar ▾ en popover y hay_filtros_activos
+        resp_cons = self.client.get(reverse('pizzeria:consulta_pedidos'))
+        html_cons = resp_cons.content.decode('utf-8')
+        self.assertIn('<details class="panel-filtros">', html_cons)
+        self.assertIn('popovertarget="menu-exportar-consulta"', html_cons)
+        self.assertIn('class="tabla tabla-responsiva"', html_cons)
+
+        resp_rep_init = self.client.get(reverse('pizzeria:reportes_ventas'))
+        self.assertFalse(resp_rep_init.context['hay_filtros_activos'])
+        html_rep = resp_rep_init.content.decode('utf-8')
+        self.assertIn('<details class="panel-filtros">', html_rep)
+        self.assertIn('popovertarget="menu-exportar-reporte"', html_rep)
+
+        resp_rep_fil = self.client.get(
+            reverse('pizzeria:reportes_ventas'),
+            data={'metodo_pago': MetodoPago.EFECTIVO},
+        )
+        self.assertTrue(resp_rep_fil.context['hay_filtros_activos'])
+        self.assertIn('<details class="panel-filtros" open>', resp_rep_fil.content.decode('utf-8'))
+
+        futuro_e2e = (timezone.localdate() + timedelta(days=20)).strftime('%Y-%m-%d')
+        resp_rep_vacio = self.client.get(
+            reverse('pizzeria:reportes_ventas'),
+            data={'fecha_inicio': futuro_e2e, 'fecha_fin': futuro_e2e},
+        )
+        self.assertNotIn('menu-exportar-reporte', resp_rep_vacio.content.decode('utf-8'))

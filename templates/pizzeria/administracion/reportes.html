@@ -7,48 +7,69 @@
 <div class="cabecera-seccion">
     <h1>Reportes de ventas</h1>
     {% if reporte and reporte.cantidad_comandas > 0 %}
-        <div class="acciones-formulario">
-            <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='csv' %}" class="boton boton-secundario">Exportar CSV</a>
-            <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='excel' %}" class="boton boton-secundario">Exportar Excel</a>
-            <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='pdf' %}" class="boton boton-secundario">Exportar PDF</a>
+        <div class="desplegable-contenedor">
+            <button
+                type="button"
+                class="boton boton-secundario"
+                popovertarget="menu-exportar-reporte"
+                aria-expanded="false"
+                aria-controls="menu-exportar-reporte"
+            >
+                Exportar <span aria-hidden="true">▾</span>
+            </button>
+            <div id="menu-exportar-reporte" popover="auto" class="menu-desplegable">
+                <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='csv' %}" class="item-menu">Exportar CSV</a>
+                <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='excel' %}" class="item-menu">Exportar Excel</a>
+                <a href="{% url 'pizzeria:exportar_reporte_ventas' %}?{% query_actualizado reiniciar_pagina=True formato='pdf' %}" class="item-menu">Exportar PDF</a>
+            </div>
         </div>
     {% endif %}
 </div>
 
-<section class="tarjeta">
-    <form method="get" class="barra-filtros">
-        {% if orden_actual %}
-            <input type="hidden" name="ordenar" value="{{ orden_actual }}">
-            <input type="hidden" name="direccion" value="{{ direccion_actual }}">
-        {% endif %}
+<search>
+    <details class="panel-filtros"{% if hay_filtros_activos or formulario.errors or formulario.non_field_errors %} open{% endif %}>
+        <summary class="panel-filtros-resumen">
+            <span class="panel-filtros-titulo">
+                Filtros del reporte{% if hay_filtros_activos %} (activos){% endif %}
+            </span>
+            <span class="panel-filtros-indicador">Mostrar / ocultar</span>
+        </summary>
+        <div class="panel-filtros-cuerpo">
+            <form method="get" class="barra-filtros">
+                {% if orden_actual %}
+                    <input type="hidden" name="ordenar" value="{{ orden_actual }}">
+                    <input type="hidden" name="direccion" value="{{ direccion_actual }}">
+                {% endif %}
 
-        {% if formulario.non_field_errors %}
-            {{ formulario.non_field_errors }}
-        {% endif %}
+                {% if formulario.non_field_errors %}
+                    {{ formulario.non_field_errors }}
+                {% endif %}
 
-        <div class="rejilla-filtros">
-            {% for campo in formulario %}
-                <div class="campo{% if campo.widget_type == 'checkbox' %} campo-casilla{% endif %}">
-                    {% if campo.widget_type == 'checkbox' %}
-                        {{ campo }}
-                        {{ campo.label_tag }}
-                    {% else %}
-                        {{ campo.label_tag }}
-                        {{ campo }}
-                    {% endif %}
-                    {% if campo.errors %}
-                        {{ campo.errors }}
-                    {% endif %}
+                <div class="rejilla-filtros">
+                    {% for campo in formulario %}
+                        <div class="campo{% if campo.widget_type == 'checkbox' %} campo-casilla{% endif %}">
+                            {% if campo.widget_type == 'checkbox' %}
+                                {{ campo }}
+                                {{ campo.label_tag }}
+                            {% else %}
+                                {{ campo.label_tag }}
+                                {{ campo }}
+                            {% endif %}
+                            {% if campo.errors %}
+                                {{ campo.errors }}
+                            {% endif %}
+                        </div>
+                    {% endfor %}
                 </div>
-            {% endfor %}
-        </div>
 
-        <div class="acciones-formulario">
-            <button type="submit" class="boton boton-primario">Consultar reporte</button>
-            <a href="{% url 'pizzeria:reportes_ventas' %}" class="boton boton-secundario">Limpiar filtros</a>
+                <div class="acciones-formulario">
+                    <button type="submit" class="boton boton-primario">Consultar reporte</button>
+                    <a href="{% url 'pizzeria:reportes_ventas' %}" class="boton boton-secundario">Limpiar filtros</a>
+                </div>
+            </form>
         </div>
-    </form>
-</section>
+    </details>
+</search>
 
 {% if reporte %}
     <section class="rejilla-tarjetas">
@@ -85,12 +106,12 @@
     {% endif %}
 
     <section class="tarjeta">
-        <h2>Platos más vendidos</h2>
+        <h2 id="titulo-platos-vendidos">Platos más vendidos</h2>
         {% if reporte.cantidad_comandas == 0 %}
             <p class="campo-ayuda">No existen comandas cerradas en el rango de fechas y filtros seleccionados.</p>
         {% else %}
-            <div class="tabla-contenedor">
-                <table class="tabla">
+            <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-platos-vendidos">
+                <table class="tabla tabla-responsiva">
                     <thead>
                         <tr>
                             <th>
@@ -113,14 +134,14 @@
                     <tbody>
                         {% for plato in platos_pagina %}
                             <tr>
-                                <td>
+                                <td data-etiqueta="Producto">
                                     {{ plato.producto__nombre }}
                                     {% if not plato.producto__activo %}
                                         <span class="insignia insignia-inactivo">Desactivado</span>
                                     {% endif %}
                                 </td>
-                                <td>{{ plato.unidades_vendidas }}</td>
-                                <td>S/ {{ plato.monto_recaudado|floatformat:2 }}</td>
+                                <td data-etiqueta="Unidades vendidas">{{ plato.unidades_vendidas }}</td>
+                                <td data-etiqueta="Monto recaudado">S/ {{ plato.monto_recaudado|floatformat:2 }}</td>
                             </tr>
                         {% endfor %}
                     </tbody>
