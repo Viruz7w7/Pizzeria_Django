@@ -24,12 +24,12 @@
 
 ## Fase 2 — Flujos operativos prioritarios en móvil/tablet: Cocina y Mozo (`RF-UX-2`, `RF-UX-3`, `RF-UX-4`, `RF-UX-5`, `RF-UX-6`)
 
-- [ ] **T-03: Rediseñar Tablero de Cocina (`tablero_cocina.html`) y Tablero de Mesas (`tablero_mesas.html`)**
+- [x] **T-03: Rediseñar Tablero de Cocina (`tablero_cocina.html`) y Tablero de Mesas (`tablero_mesas.html`)**
   - **Alcance:** `RF-UX-2`, `RF-UX-3`, `RNF-UX-1`, `RNF-UX-3`
   - **Detalle:** Actualizar `templates/pizzeria/cocina/tablero_cocina.html` usando `.rejilla-cocina` (1 comanda/fila en móvil/tablet, hasta 2 comandas amplias/fila en PC) y lista semántica `.lista-platos-cocina` mostrando cantidad, nombre completo del plato, estado y botón táctil grande (`Iniciar preparación` / `Completar plato`) sin tabla encogida ni scroll horizontal. Actualizar `templates/pizzeria/mozo/tablero_mesas.html` mejorando jerarquía visual de estado de mesa/comanda y tamaño táctil de acciones.
   - **Verificación:** Pruebas HTTP en `pizzeria/tests/test_vistas.py` verificando `.rejilla-cocina` y `.lista-platos-cocina` sin tabla comprimida en Cocina, botones operativos y no regresión en Cocina/Mozo (`manage.py check` y `manage.py test`).
 
-- [ ] **T-04: Renovar `abrir_pedido.html` (buscador instantáneo, subtotal en vivo, `-`/`+`) y `detalle_pedido.html` (jerarquía, `-`/`+`, confirmaciones)**
+- [x] **T-04: Renovar `abrir_pedido.html` (buscador instantáneo, subtotal en vivo, `-`/`+`) y `detalle_pedido.html` (jerarquía, `-`/`+`, confirmaciones)**
   - **Alcance:** `RF-UX-2`, `RF-UX-4`, `RF-UX-5`, `RF-UX-6`, `RNF-UX-2`
   - **Detalle:** Actualizar `templates/pizzeria/mozo/abrir_pedido.html` integrando buscador `<search>` por nombre de plato, resumen en vivo `aria-live="polite"` (ítems seleccionados y subtotal estimado), `control_cantidad.html` (`min=0`) por fila manteniendo inputs editables manualmente, atributos `data-etiqueta` para tarjetas móviles y barra de confirmación cómoda. Actualizar `templates/pizzeria/mozo/detalle_pedido.html` con acción principal contextual destacada arriba (`Marcar como entregado`), `control_cantidad.html` (`min=1`) en edición de cantidad y en bloque colapsable `<details>` de `Agregar platos`, atributos `data-etiqueta` en la tabla y `data-confirmar` en español para `Quitar` plato y `Anular pedido` (ubicado al final).
   - **Verificación:** Pruebas HTTP en `pizzeria/tests/test_vistas.py` verificando `control-cantidad` (`type="button"` para `-`/`+`), `aria-live`, buscador, `data-confirmar` y envío POST completo intacto (`manage.py check` y `manage.py test`).

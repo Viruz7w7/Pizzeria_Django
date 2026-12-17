@@ -1,5 +1,6 @@
 import csv
 import io
+import re
 from datetime import timedelta
 from decimal import Decimal
 
@@ -1580,6 +1581,208 @@ class BaseNavegacionUXVistasTests(TestCase):
         self.assertIn('type="number"', html)
         self.assertIn('min="1"', html)
         self.assertIn('value="3"', html)
+
+
+class TableroCocinaYMozoUXTests(TestCase):
+    """Pruebas HTTP para los tableros responsivos de Cocina y Mozo (T-03)."""
+
+    def setUp(self):
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_ux3',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_ux3',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.mesa_libre = crear_mesa(identificador='Mesa U1', capacidad=4)
+        self.mesa_ocupada = crear_mesa(identificador='Mesa U2', capacidad=6)
+        self.producto = crear_producto(nombre='Pizza Hawaiana Grande', precio=Decimal('42.50'))
+        self.pedido = abrir_pedido(
+            mesa_id=self.mesa_ocupada.pk,
+            mozo=self.mozo,
+            items=[{'producto_id': self.producto.pk, 'cantidad': 2}],
+        )
+        self.detalle = self.pedido.detalles.first()
+
+    def test_cocina_usa_rejilla_y_lista_platos_sin_tabla_y_avanza_estados(self):
+        self.client.force_login(self.cocina)
+
+        resp = self.client.get(reverse('pizzeria:tablero_cocina'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertNotIn('<table', html)
+        self.assertNotIn('tabla-contenedor', html)
+        self.assertIn('class="rejilla-cocina"', html)
+        self.assertIn('class="tarjeta tarjeta-cocina"', html)
+        self.assertIn('class="lista-platos-cocina"', html)
+        self.assertIn('2×', html)
+        self.assertIn('Pizza Hawaiana Grande', html)
+        self.assertIn('class="boton boton-primario">Iniciar preparación</button>', html)
+
+        # Avanzar a En preparación muestra el botón táctil de Completar plato
+        resp_prep = self.client.post(
+            reverse('pizzeria:avanzar_plato_cocina', args=[self.detalle.pk]),
+            data={'estado_esperado': EstadoDetalle.NO_PREPARADO},
+            follow=True,
+        )
+        self.assertEqual(resp_prep.status_code, 200)
+        self.assertContains(
+            resp_prep,
+            'class="boton boton-exito">Completar plato</button>',
+        )
+
+        # Completar plato saca la comanda de pendientes en cocina
+        resp_fin = self.client.post(
+            reverse('pizzeria:avanzar_plato_cocina', args=[self.detalle.pk]),
+            data={'estado_esperado': EstadoDetalle.EN_PREPARACION},
+            follow=True,
+        )
+        self.assertEqual(resp_fin.status_code, 200)
+        self.assertContains(
+            resp_fin,
+            'No hay pedidos pendientes ni en preparación en este momento.',
+        )
+        self.assertNotIn('class="rejilla-cocina"', resp_fin.content.decode('utf-8'))
+
+    def test_mozo_tablero_mesas_renderiza_tarjetas_diferenciadas_y_resumen(self):
+        self.client.force_login(self.mozo)
+        resp = self.client.get(reverse('pizzeria:tablero_mozo'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('tarjeta-mesa-libre', html)
+        self.assertIn('tarjeta-mesa-ocupada', html)
+        self.assertIn('class="resumen-mesa"', html)
+        self.assertContains(resp, 'Platos completados')
+        self.assertContains(resp, '0 / 1')
+        self.assertContains(resp, 'Subtotal acumulado')
+        self.assertContains(resp, 'S/ 85,00')
+        self.assertContains(resp, 'Abrir pedido')
+        self.assertContains(resp, 'Gestionar pedido')
+        self.assertContains(resp, 'Actualizar tablero')
+
+
+class AbrirYDetallePedidoUXTests(TestCase):
+    """Pruebas HTTP de UX para abrir_pedido y detalle_pedido (T-04)."""
+
+    def setUp(self):
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_ux4',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_ux4',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.mesa = crear_mesa(identificador='Mesa UX4', capacidad=4)
+        self.pizza = crear_producto(nombre='Pizza Margarita', precio=Decimal('32.50'))
+        self.bebida = crear_producto(nombre='Limonada Frozen', precio=Decimal('12.00'))
+
+    def test_abrir_pedido_incluye_buscador_subtotal_vivo_controles_cantidad_y_envio_post(self):
+        self.client.force_login(self.mozo)
+        url_abrir = reverse('pizzeria:abrir_pedido', args=[self.mesa.pk])
+
+        resp = self.client.get(url_abrir)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('data-abrir-pedido', html)
+        self.assertIn('<search class="barra-busqueda-platos">', html)
+        self.assertIn('data-buscador-platos', html)
+        self.assertIn('data-limpiar-busqueda', html)
+        self.assertIn('data-sin-coincidencias hidden', html)
+        self.assertIn('class="tabla tabla-responsiva"', html)
+        self.assertIn('tabindex="0" role="region"', html)
+        self.assertIn('data-etiqueta="Producto"', html)
+        self.assertIn('data-etiqueta="Precio unitario"', html)
+        self.assertIn('data-etiqueta="Cantidad"', html)
+        self.assertIn('data-nombre="Pizza Margarita"', html)
+        self.assertIn('data-precio="32.50"', html)
+        self.assertIn('role="status" aria-live="polite" data-resumen-pedido', html)
+        self.assertIn('data-resumen-items', html)
+        self.assertIn('data-resumen-subtotal', html)
+        self.assertEqual(html.count('class="control-cantidad"'), 2)
+        self.assertEqual(html.count('class="boton-cantidad"'), 4)
+        self.assertEqual(
+            len(re.findall(r'<button\s+type="button"\s+class="boton-cantidad"', html)),
+            4,
+        )
+        self.assertEqual(html.count('data-paso="-1"'), 2)
+        self.assertEqual(html.count('data-paso="1"'), 2)
+
+        resp_post = self.client.post(
+            url_abrir,
+            data={
+                f'cantidad_{self.pizza.pk}': '2',
+                f'cantidad_{self.bebida.pk}': '1',
+            },
+        )
+        pedido = Pedido.objects.get(mesa=self.mesa)
+        self.assertRedirects(resp_post, reverse('pizzeria:detalle_pedido', args=[pedido.pk]))
+        self.assertEqual(pedido.total_actual, Decimal('77.00'))
+
+    def test_detalle_pedido_jerarquia_controles_cantidad_confirmaciones_y_acciones_post(self):
+        pedido = abrir_pedido(
+            mesa_id=self.mesa.pk,
+            mozo=self.mozo,
+            items=[
+                {'producto_id': self.pizza.pk, 'cantidad': 1},
+                {'producto_id': self.bebida.pk, 'cantidad': 1},
+            ],
+        )
+        d_pizza, d_bebida = list(pedido.detalles.order_by('id'))
+
+        self.client.force_login(self.mozo)
+        url_detalle = reverse('pizzeria:detalle_pedido', args=[pedido.pk])
+        resp = self.client.get(url_detalle)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+
+        self.assertIn('class="tabla tabla-responsiva"', html)
+        self.assertIn('data-etiqueta="Plato"', html)
+        self.assertIn('data-etiqueta="Cantidad"', html)
+        self.assertIn('data-etiqueta="Estado en cocina"', html)
+        self.assertIn('data-etiqueta="Subtotal"', html)
+        self.assertIn('data-etiqueta="Acciones"', html)
+        self.assertIn(f'id="id_linea_{d_pizza.pk}_cantidad"', html)
+        self.assertIn(f'id="id_linea_{d_bebida.pk}_cantidad"', html)
+        self.assertIn('id="id_agregar_cantidad"', html)
+        self.assertEqual(html.count('class="control-cantidad"'), 3)  # 2 líneas + agregar
+        self.assertIn('<details class="panel-secundario">', html)
+        self.assertIn('data-confirmar="¿Deseas quitar Pizza Margarita de la comanda?"', html)
+        self.assertIn('data-confirmar-titulo="Anular pedido"', html)
+        self.assertLess(
+            html.index('Agregar platos al pedido'),
+            html.index('Anular pedido'),
+        )
+
+        # Editar cantidad, agregar y quitar por POST siguen funcionando igual
+        self.client.post(
+            reverse('pizzeria:editar_cantidad_plato', args=[pedido.pk, d_pizza.pk]),
+            data={'cantidad': '2'},
+        )
+        d_pizza.refresh_from_db()
+        self.assertEqual(d_pizza.cantidad, 2)
+
+        self.client.post(
+            reverse('pizzeria:quitar_plato', args=[pedido.pk, d_bebida.pk]),
+        )
+        self.assertFalse(pedido.detalles.filter(pk=d_bebida.pk).exists())
+
+        # Cocina completa -> "Marcar como entregado" aparece arriba en cabecera_acciones
+        iniciar_preparacion_plato(detalle_id=d_pizza.pk)
+        completar_plato(detalle_id=d_pizza.pk)
+        resp_entregar = self.client.get(url_detalle)
+        html_entregar = resp_entregar.content.decode('utf-8')
+        self.assertIn('Marcar como entregado', html_entregar)
+        self.assertLess(
+            html_entregar.index('Marcar como entregado'),
+            html_entregar.index('Platos de la comanda'),
+        )
+        self.assertNotIn('Anular pedido', html_entregar)
 
 
 

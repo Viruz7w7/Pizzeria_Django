@@ -5,44 +5,61 @@
 {% block contenido %}
 <div class="cabecera-seccion">
     <h1>Tablero de mesas</h1>
+    <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Actualizar tablero</a>
 </div>
 
-<section class="rejilla-tarjetas">
-    {% for item in tarjetas_mesas %}
-        <article class="tarjeta">
-            <div class="cabecera-seccion">
-                <h2>{{ item.mesa.identificador }}</h2>
-                {% if item.mesa.estado_operativo == estado_libre %}
-                    <span class="insignia insignia-libre">Libre</span>
-                {% else %}
-                    <span class="insignia insignia-ocupada">Ocupada</span>
-                {% endif %}
-            </div>
-            <p class="campo-ayuda">Capacidad: {{ item.mesa.capacidad }} personas</p>
+{% if tarjetas_mesas %}
+    <section class="rejilla-tarjetas" aria-label="Estado de mesas">
+        {% for item in tarjetas_mesas %}
+            <article class="tarjeta tarjeta-mesa {% if item.mesa.estado_operativo == estado_libre %}tarjeta-mesa-libre{% else %}tarjeta-mesa-ocupada{% endif %}">
+                <div>
+                    <header class="tarjeta-mesa-cabecera">
+                        <h2>{{ item.mesa.identificador }}</h2>
+                        {% if item.mesa.estado_operativo == estado_libre %}
+                            <span class="insignia insignia-libre">Libre</span>
+                        {% else %}
+                            <span class="insignia insignia-ocupada">Ocupada</span>
+                        {% endif %}
+                    </header>
+                    <p class="campo-ayuda">Capacidad: {{ item.mesa.capacidad }} personas</p>
 
-            {% if item.pedido %}
-                <p>
-                    <strong>Pedido #{{ item.pedido.pk }}:</strong>
-                    <span class="insignia {% if item.pedido.estado == 'PENDIENTE' %}insignia-pendiente{% elif item.pedido.estado == 'EN_PREPARACION' %}insignia-preparacion{% elif item.pedido.estado == 'COMPLETADO' %}insignia-completado{% else %}insignia-entregado{% endif %}">
-                        {{ item.pedido.get_estado_display }}
-                    </span>
-                </p>
-                <p>Platos completados: {{ item.platos_completados }} / {{ item.total_platos }}</p>
-                <p><strong>Subtotal acumulado: S/ {{ item.subtotal|floatformat:2 }}</strong></p>
-                <div class="acciones-formulario">
-                    <a href="{% url 'pizzeria:detalle_pedido' item.pedido.pk %}" class="boton boton-primario">Gestionar pedido</a>
+                    {% if item.pedido %}
+                        <dl class="resumen-mesa">
+                            <div class="resumen-mesa-fila">
+                                <dt>Pedido #{{ item.pedido.pk }}</dt>
+                                <dd>
+                                    <span class="insignia {% if item.pedido.estado == 'PENDIENTE' %}insignia-pendiente{% elif item.pedido.estado == 'EN_PREPARACION' %}insignia-preparacion{% elif item.pedido.estado == 'COMPLETADO' %}insignia-completado{% else %}insignia-entregado{% endif %}">
+                                        {{ item.pedido.get_estado_display }}
+                                    </span>
+                                </dd>
+                            </div>
+                            <div class="resumen-mesa-fila">
+                                <dt>Platos completados</dt>
+                                <dd>{{ item.platos_completados }} / {{ item.total_platos }}</dd>
+                            </div>
+                            <div class="resumen-mesa-fila">
+                                <dt>Subtotal acumulado</dt>
+                                <dd>S/ {{ item.subtotal|floatformat:2 }}</dd>
+                            </div>
+                        </dl>
+                    {% else %}
+                        <p class="campo-ayuda">Sin comanda activa.</p>
+                    {% endif %}
                 </div>
-            {% else %}
-                <p>Sin comanda activa.</p>
+
                 <div class="acciones-formulario">
-                    <a href="{% url 'pizzeria:abrir_pedido' item.mesa.pk %}" class="boton boton-exito">Abrir pedido</a>
+                    {% if item.pedido %}
+                        <a href="{% url 'pizzeria:detalle_pedido' item.pedido.pk %}" class="boton boton-primario">Gestionar pedido</a>
+                    {% else %}
+                        <a href="{% url 'pizzeria:abrir_pedido' item.mesa.pk %}" class="boton boton-exito">Abrir pedido</a>
+                    {% endif %}
                 </div>
-            {% endif %}
-        </article>
-    {% empty %}
-        <div class="tarjeta">
-            <p>No hay mesas activas registradas. Solicita a Administración habilitar mesas.</p>
-        </div>
-    {% endfor %}
-</section>
+            </article>
+        {% endfor %}
+    </section>
+{% else %}
+    <section class="tarjeta">
+        <p>No hay mesas activas registradas. Solicita a Administración habilitar mesas.</p>
+    </section>
+{% endif %}
 {% endblock %}

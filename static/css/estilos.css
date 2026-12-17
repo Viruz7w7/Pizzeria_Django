@@ -451,6 +451,74 @@ a:hover {
     gap: 1rem;
 }
 
+.tarjeta-mesa {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-block-end: 0;
+    border-inline-start: 5px solid var(--color-borde);
+}
+
+.tarjeta-mesa-libre {
+    border-inline-start-color: var(--color-exito);
+}
+
+.tarjeta-mesa-ocupada {
+    border-inline-start-color: var(--color-primario);
+}
+
+.tarjeta-mesa-cabecera {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.tarjeta-mesa-cabecera h2 {
+    margin: 0;
+    font-size: 1.18rem;
+}
+
+.resumen-mesa {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.65rem 0.75rem;
+    border-radius: var(--radio);
+    background-color: var(--color-superficie-suave);
+}
+
+.resumen-mesa-fila {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    font-size: 0.94rem;
+}
+
+.resumen-mesa-fila dt {
+    color: var(--color-texto-suave);
+    font-weight: 500;
+}
+
+.resumen-mesa-fila dd {
+    margin: 0;
+    font-weight: 600;
+}
+
+.tarjeta-mesa .acciones-formulario {
+    margin-block-start: auto;
+    padding-block-start: 0.25rem;
+}
+
+.tarjeta-mesa .acciones-formulario .boton {
+    inline-size: 100%;
+}
+
 /* Rejilla específica para Cocina (2 cols amplias PC / 1 col tablet-móvil) */
 .rejilla-cocina {
     display: grid;
@@ -672,6 +740,7 @@ a:hover {
 
 .form-en-linea {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
     margin: 0;
@@ -745,6 +814,8 @@ a:hover {
 .control-cantidad {
     display: inline-flex;
     align-items: stretch;
+    align-self: flex-start;
+    max-inline-size: 100%;
     border: 1px solid var(--color-borde-campo);
     border-radius: var(--radio);
     background-color: #ffffff;

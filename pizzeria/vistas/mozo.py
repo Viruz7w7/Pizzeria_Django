@@ -146,7 +146,8 @@ def detalle_pedido_vista(request, pedido_id):
             'detalle': detalle,
             'puede_editar': es_editable and detalle.estado == EstadoDetalle.NO_PREPARADO,
             'formulario_cantidad': FormularioEditarCantidadPlato(
-                initial={'cantidad': detalle.cantidad}
+                initial={'cantidad': detalle.cantidad},
+                auto_id=f'id_linea_{detalle.pk}_%s',
             ),
         }
         for detalle in detalles
@@ -161,7 +162,7 @@ def detalle_pedido_vista(request, pedido_id):
             'es_editable': es_editable,
             'puede_anular': puede_anular,
             'puede_entregar': puede_entregar,
-            'formulario_agregar': FormularioAgregarPlato(),
+            'formulario_agregar': FormularioAgregarPlato(auto_id='id_agregar_%s'),
         },
     )
 

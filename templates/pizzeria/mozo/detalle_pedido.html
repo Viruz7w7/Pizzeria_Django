@@ -14,13 +14,21 @@
             | Total actual: <strong>S/ {{ pedido.total_actual|floatformat:2 }}</strong>
         </p>
     </div>
-    <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Volver a mesas</a>
+    <div class="cabecera-acciones">
+        {% if puede_entregar %}
+            <form method="post" action="{% url 'pizzeria:marcar_entregado' pedido.pk %}" class="form-en-linea">
+                {% csrf_token %}
+                <button type="submit" class="boton boton-exito">Marcar como entregado</button>
+            </form>
+        {% endif %}
+        <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Volver a mesas</a>
+    </div>
 </div>
 
 <section class="tarjeta">
-    <h2>Platos de la comanda</h2>
-    <div class="tabla-contenedor">
-        <table class="tabla">
+    <h2 id="titulo-platos-comanda">Platos de la comanda</h2>
+    <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-platos-comanda">
+        <table class="tabla tabla-responsiva">
             <thead>
                 <tr>
                     <th>Plato</th>
@@ -34,30 +42,40 @@
             <tbody>
                 {% for linea in lineas %}
                     <tr>
-                        <td>{{ linea.detalle.nombre_producto }}</td>
-                        <td>S/ {{ linea.detalle.precio_unitario|floatformat:2 }}</td>
-                        <td>
+                        <td data-etiqueta="Plato">{{ linea.detalle.nombre_producto }}</td>
+                        <td data-etiqueta="Precio unitario">S/ {{ linea.detalle.precio_unitario|floatformat:2 }}</td>
+                        <td data-etiqueta="Cantidad"{% if linea.puede_editar %} class="celda-acciones"{% endif %}>
                             {% if linea.puede_editar %}
                                 <form method="post" action="{% url 'pizzeria:editar_cantidad_plato' pedido.pk linea.detalle.pk %}" class="form-en-linea">
                                     {% csrf_token %}
-                                    {{ linea.formulario_cantidad.cantidad }}
+                                    <label for="{{ linea.formulario_cantidad.cantidad.id_for_label }}" class="visualmente-oculto">
+                                        Cantidad de {{ linea.detalle.nombre_producto }}
+                                    </label>
+                                    {% include 'pizzeria/parciales/control_cantidad.html' with campo=linea.formulario_cantidad.cantidad etiqueta=linea.detalle.nombre_producto %}
                                     <button type="submit" class="boton boton-secundario boton-pequeno">Actualizar</button>
                                 </form>
                             {% else %}
                                 {{ linea.detalle.cantidad }}
                             {% endif %}
                         </td>
-                        <td>
+                        <td data-etiqueta="Estado en cocina">
                             <span class="insignia {% if linea.detalle.estado == 'NO_PREPARADO' %}insignia-no-preparado{% elif linea.detalle.estado == 'EN_PREPARACION' %}insignia-preparacion{% else %}insignia-completado{% endif %}">
                                 {{ linea.detalle.get_estado_display }}
                             </span>
                         </td>
-                        <td>S/ {{ linea.detalle.subtotal|floatformat:2 }}</td>
-                        <td>
+                        <td data-etiqueta="Subtotal">S/ {{ linea.detalle.subtotal|floatformat:2 }}</td>
+                        <td data-etiqueta="Acciones"{% if linea.puede_editar %} class="celda-acciones"{% endif %}>
                             {% if linea.puede_editar %}
-                                <form method="post" action="{% url 'pizzeria:quitar_plato' pedido.pk linea.detalle.pk %}" class="form-en-linea">
+                                <form
+                                    method="post"
+                                    action="{% url 'pizzeria:quitar_plato' pedido.pk linea.detalle.pk %}"
+                                    class="form-en-linea"
+                                    data-confirmar="¿Deseas quitar {{ linea.detalle.nombre_producto }} de la comanda?"
+                                    data-confirmar-titulo="Quitar plato"
+                                    data-confirmar-boton="Quitar plato"
+                                >
                                     {% csrf_token %}
-                                    <button type="submit" class="boton boton-peligro boton-pequeno">Quitar</button>
+                                    <button type="submit" class="boton boton-peligro-suave boton-pequeno">Quitar</button>
                                 </form>
                             {% else %}
                                 <span class="campo-ayuda">Bloqueado</span>
@@ -68,38 +86,46 @@
             </tbody>
         </table>
     </div>
-
-    <div class="acciones-formulario">
-        {% if puede_entregar %}
-            <form method="post" action="{% url 'pizzeria:marcar_entregado' pedido.pk %}" class="form-en-linea">
-                {% csrf_token %}
-                <button type="submit" class="boton boton-exito">Marcar como entregado</button>
-            </form>
-        {% endif %}
-
-        {% if puede_anular %}
-            <form method="post" action="{% url 'pizzeria:anular_pedido' pedido.pk %}" class="form-en-linea">
-                {% csrf_token %}
-                <button type="submit" class="boton boton-peligro">Anular pedido</button>
-            </form>
-        {% endif %}
-    </div>
 </section>
 
 {% if es_editable %}
-    <section class="tarjeta">
-        <h2>Agregar platos al pedido</h2>
-        <form method="post" action="{% url 'pizzeria:agregar_platos' pedido.pk %}" class="formulario">
-            {% csrf_token %}
-            {% for campo in formulario_agregar %}
+    <details class="panel-secundario">
+        <summary class="panel-filtros-resumen">
+            <span class="panel-filtros-titulo">Agregar platos al pedido</span>
+            <span class="panel-filtros-indicador">Mostrar / ocultar</span>
+        </summary>
+        <div class="panel-filtros-cuerpo">
+            <form method="post" action="{% url 'pizzeria:agregar_platos' pedido.pk %}" class="formulario">
+                {% csrf_token %}
                 <div class="campo">
-                    {{ campo.label_tag }}
-                    {{ campo }}
+                    {{ formulario_agregar.producto.label_tag }}
+                    {{ formulario_agregar.producto }}
                 </div>
-            {% endfor %}
-            <div class="acciones-formulario">
-                <button type="submit" class="boton boton-primario">Agregar plato</button>
-            </div>
+                <div class="campo">
+                    {{ formulario_agregar.cantidad.label_tag }}
+                    {% include 'pizzeria/parciales/control_cantidad.html' with campo=formulario_agregar.cantidad etiqueta='plato nuevo' %}
+                </div>
+                <div class="acciones-formulario">
+                    <button type="submit" class="boton boton-primario">Agregar plato</button>
+                </div>
+            </form>
+        </div>
+    </details>
+{% endif %}
+
+{% if puede_anular %}
+    <section class="tarjeta zona-peligro" aria-label="Anulación de pedido">
+        <p class="campo-ayuda">Mientras ningún plato haya pasado a preparación, puedes anular la comanda completa y liberar la mesa.</p>
+        <form
+            method="post"
+            action="{% url 'pizzeria:anular_pedido' pedido.pk %}"
+            class="form-en-linea"
+            data-confirmar="¿Estás seguro de anular el pedido #{{ pedido.pk }} y liberar {{ pedido.mesa.identificador }}?"
+            data-confirmar-titulo="Anular pedido"
+            data-confirmar-boton="Anular pedido"
+        >
+            {% csrf_token %}
+            <button type="submit" class="boton boton-peligro">Anular pedido</button>
         </form>
     </section>
 {% endif %}

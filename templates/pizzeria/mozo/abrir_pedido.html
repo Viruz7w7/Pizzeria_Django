@@ -4,23 +4,42 @@
 
 {% block contenido %}
 <div class="cabecera-seccion">
-    <h1>Abrir pedido — {{ mesa.identificador }}</h1>
+    <h1 id="titulo-abrir-pedido">Abrir pedido — {{ mesa.identificador }}</h1>
     <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Volver al tablero</a>
 </div>
 
 <section class="tarjeta">
-    <p class="campo-ayuda">Capacidad: {{ mesa.capacidad }} personas. Indica una cantidad entera mayor o igual a 1 en los productos que solicita la mesa.</p>
+    <p class="campo-ayuda">Capacidad: {{ mesa.capacidad }} personas. Usa los botones - / + o escribe la cantidad directamente en los platos que solicita la mesa.</p>
 
     {% if productos_activos %}
-        <form method="post" class="formulario">
+        <form method="post" class="formulario" data-abrir-pedido>
             {% csrf_token %}
 
             {% if formulario.non_field_errors %}
                 {{ formulario.non_field_errors }}
             {% endif %}
 
-            <div class="tabla-contenedor">
-                <table class="tabla">
+            <search class="barra-busqueda-platos">
+                <div class="campo">
+                    <label for="buscador-platos">Buscar plato en la carta</label>
+                    <input
+                        type="search"
+                        id="buscador-platos"
+                        placeholder="Ej. pizza, bebida, lasaña..."
+                        autocomplete="off"
+                        data-buscador-platos
+                    >
+                </div>
+                <button
+                    type="button"
+                    class="boton boton-secundario"
+                    data-limpiar-busqueda
+                    hidden
+                >Limpiar búsqueda</button>
+            </search>
+
+            <div class="tabla-contenedor" tabindex="0" role="region" aria-labelledby="titulo-abrir-pedido">
+                <table class="tabla tabla-responsiva">
                     <thead>
                         <tr>
                             <th>Producto disponible</th>
@@ -30,12 +49,19 @@
                     </thead>
                     <tbody>
                         {% for campo in formulario %}
-                            <tr>
-                                <td>{{ campo.field.producto.nombre }}</td>
-                                <td>S/ {{ campo.field.producto.precio|floatformat:2 }}</td>
-                                <td>
+                            <tr
+                                data-fila-plato
+                                data-nombre="{{ campo.field.producto.nombre }}"
+                                data-precio="{{ campo.field.producto.precio|stringformat:'.2f' }}"
+                            >
+                                <td data-etiqueta="Producto">{{ campo.field.producto.nombre }}</td>
+                                <td data-etiqueta="Precio unitario">S/ {{ campo.field.producto.precio|floatformat:2 }}</td>
+                                <td data-etiqueta="Cantidad" class="celda-acciones">
                                     <div class="campo">
-                                        {{ campo }}
+                                        <label for="{{ campo.id_for_label }}" class="visualmente-oculto">
+                                            Cantidad de {{ campo.field.producto.nombre }}
+                                        </label>
+                                        {% include 'pizzeria/parciales/control_cantidad.html' with campo=campo etiqueta=campo.field.producto.nombre %}
                                         {% if campo.errors %}
                                             {{ campo.errors }}
                                         {% endif %}
@@ -43,13 +69,22 @@
                                 </td>
                             </tr>
                         {% endfor %}
+                        <tr data-sin-coincidencias hidden>
+                            <td colspan="3" class="celda-vacia">No hay platos de la carta que coincidan con tu búsqueda.</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
 
-            <div class="acciones-formulario">
-                <button type="submit" class="boton boton-primario">Registrar pedido</button>
-                <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Cancelar</a>
+            <div class="resumen-pedido-vivo">
+                <div class="resumen-pedido-cifras" role="status" aria-live="polite" data-resumen-pedido>
+                    <span>Ítems seleccionados: <strong data-resumen-items>0</strong></span>
+                    <span>Subtotal estimado: <strong data-resumen-subtotal>S/ 0,00</strong></span>
+                </div>
+                <div class="acciones-formulario">
+                    <button type="submit" class="boton boton-primario">Registrar pedido</button>
+                    <a href="{% url 'pizzeria:tablero_mozo' %}" class="boton boton-secundario">Cancelar</a>
+                </div>
             </div>
         </form>
     {% else %}

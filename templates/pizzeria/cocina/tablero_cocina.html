@@ -8,66 +8,56 @@
     <a href="{% url 'pizzeria:tablero_cocina' %}" class="boton boton-secundario">Actualizar tablero</a>
 </div>
 
-<section class="rejilla-tarjetas">
-    {% for pedido in pedidos %}
-        <article class="tarjeta">
-            <div class="cabecera-seccion">
-                <h2>Pedido #{{ pedido.pk }} — {{ pedido.mesa.identificador }}</h2>
-                <span class="insignia {% if pedido.estado == 'PENDIENTE' %}insignia-pendiente{% else %}insignia-preparacion{% endif %}">
-                    {{ pedido.get_estado_display }}
-                </span>
-            </div>
-            <p class="campo-ayuda">
-                Mozo: {{ pedido.mozo.username }} | Ingreso: {{ pedido.creado_en|date:"H:i" }}
-            </p>
+{% if pedidos %}
+    <section class="rejilla-cocina" aria-label="Comandas activas en cocina">
+        {% for pedido in pedidos %}
+            <article class="tarjeta tarjeta-cocina">
+                <header class="tarjeta-cocina-cabecera">
+                    <h2>Pedido #{{ pedido.pk }} — {{ pedido.mesa.identificador }}</h2>
+                    <span class="insignia {% if pedido.estado == 'PENDIENTE' %}insignia-pendiente{% else %}insignia-preparacion{% endif %}">
+                        {{ pedido.get_estado_display }}
+                    </span>
+                </header>
+                <p class="campo-ayuda">
+                    Mozo: <strong>{{ pedido.mozo.username }}</strong> | Ingreso: <time datetime="{{ pedido.creado_en|date:'c' }}">{{ pedido.creado_en|date:"H:i" }}</time>
+                </p>
 
-            <div class="tabla-contenedor">
-                <table class="tabla">
-                    <thead>
-                        <tr>
-                            <th>Cant.</th>
-                            <th>Plato</th>
-                            <th>Estado</th>
-                            <th>Acción</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for detalle in pedido.detalles.all %}
-                            <tr>
-                                <td>{{ detalle.cantidad }}</td>
-                                <td>{{ detalle.nombre_producto }}</td>
-                                <td>
-                                    <span class="insignia {% if detalle.estado == estado_no_preparado %}insignia-no-preparado{% elif detalle.estado == estado_en_preparacion %}insignia-preparacion{% else %}insignia-completado{% endif %}">
-                                        {{ detalle.get_estado_display }}
-                                    </span>
-                                </td>
-                                <td>
-                                    {% if detalle.estado == estado_no_preparado %}
-                                        <form method="post" action="{% url 'pizzeria:avanzar_plato_cocina' detalle.pk %}" class="form-en-linea">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="estado_esperado" value="{{ estado_no_preparado }}">
-                                            <button type="submit" class="boton boton-primario boton-pequeno">Iniciar preparación</button>
-                                        </form>
-                                    {% elif detalle.estado == estado_en_preparacion %}
-                                        <form method="post" action="{% url 'pizzeria:avanzar_plato_cocina' detalle.pk %}" class="form-en-linea">
-                                            {% csrf_token %}
-                                            <input type="hidden" name="estado_esperado" value="{{ estado_en_preparacion }}">
-                                            <button type="submit" class="boton boton-exito boton-pequeno">Completar plato</button>
-                                        </form>
-                                    {% else %}
-                                        <span class="campo-ayuda">Listo</span>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </article>
-    {% empty %}
-        <div class="tarjeta">
-            <p>No hay pedidos pendientes ni en preparación en este momento.</p>
-        </div>
-    {% endfor %}
-</section>
+                <ul class="lista-platos-cocina">
+                    {% for detalle in pedido.detalles.all %}
+                        <li class="item-plato-cocina">
+                            <div class="info-plato-cocina">
+                                <span class="cantidad-cocina" aria-label="Cantidad {{ detalle.cantidad }}">{{ detalle.cantidad }}×</span>
+                                <span class="nombre-plato-cocina">{{ detalle.nombre_producto }}</span>
+                                <span class="insignia {% if detalle.estado == estado_no_preparado %}insignia-no-preparado{% elif detalle.estado == estado_en_preparacion %}insignia-preparacion{% else %}insignia-completado{% endif %}">
+                                    {{ detalle.get_estado_display }}
+                                </span>
+                            </div>
+                            <div class="accion-plato-cocina">
+                                {% if detalle.estado == estado_no_preparado %}
+                                    <form method="post" action="{% url 'pizzeria:avanzar_plato_cocina' detalle.pk %}" class="form-en-linea">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="estado_esperado" value="{{ estado_no_preparado }}">
+                                        <button type="submit" class="boton boton-primario">Iniciar preparación</button>
+                                    </form>
+                                {% elif detalle.estado == estado_en_preparacion %}
+                                    <form method="post" action="{% url 'pizzeria:avanzar_plato_cocina' detalle.pk %}" class="form-en-linea">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="estado_esperado" value="{{ estado_en_preparacion }}">
+                                        <button type="submit" class="boton boton-exito">Completar plato</button>
+                                    </form>
+                                {% else %}
+                                    <span class="campo-ayuda">Listo</span>
+                                {% endif %}
+                            </div>
+                        </li>
+                    {% endfor %}
+                </ul>
+            </article>
+        {% endfor %}
+    </section>
+{% else %}
+    <section class="tarjeta">
+        <p>No hay pedidos pendientes ni en preparación en este momento.</p>
+    </section>
+{% endif %}
 {% endblock %}
