@@ -1,4 +1,5 @@
 from django.contrib.auth.models import User
+from django.contrib.staticfiles import finders
 from django.test import TestCase
 from django.urls import reverse
 
@@ -524,5 +525,52 @@ class FiltrosYOrdenamientoUsuariosTests(TestCase):
         )
         self.assertContains(resp_err, 'Debes seleccionar un rol válido.')
         self.assertNotContains(resp_err, 'ana_mozo')
+
+
+class NavegacionBaseUXTests(TestCase):
+    """Pruebas de estructura base UX: salto al contenido, menú agrupado, dialog y JS local."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_ux',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+
+    def test_base_usuarios_incluye_navegacion_agrupada_dialogo_y_js_local(self):
+        ruta_js = finders.find('js/app.js')
+        self.assertIsNotNone(ruta_js)
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse('cuentas:lista_usuarios'))
+        self.assertEqual(resp.status_code, 200)
+
+        html = resp.content.decode('utf-8')
+        self.assertIn('<a href="#contenido-principal" class="enlace-saltar">Saltar al contenido</a>', html)
+        self.assertIn('<main id="contenido-principal" tabindex="-1" class="contenedor">', html)
+        self.assertIn('aria-label="Principal"', html)
+        self.assertIn('aria-controls="menu-principal"', html)
+        self.assertIn('aria-controls="submenu-catalogos"', html)
+        self.assertIn('<script defer src="/static/js/app.js"></script>', html)
+
+        self.assertContains(
+            resp,
+            (
+                '<a href="/administracion/usuarios/" class="enlace-submenu" '
+                'aria-current="page">Usuarios</a>'
+            ),
+            html=True,
+        )
+        self.assertIn('aria-current="true"', html)
+
+        self.assertIn('<dialog id="dialogo-confirmacion"', html)
+        self.assertIn('aria-labelledby="dialogo-titulo"', html)
+        self.assertIn('aria-describedby="dialogo-mensaje"', html)
+        self.assertNotIn('role="dialog"', html)
+        self.assertNotIn('aria-modal', html)
+        self.assertIn('autofocus', html)
+        self.assertNotIn('http://', html)
+        self.assertNotIn('https://', html)
+        self.assertNotIn('onclick=', html)
 
 

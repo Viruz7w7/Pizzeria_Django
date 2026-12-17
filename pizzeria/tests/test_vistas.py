@@ -3,6 +3,8 @@ import io
 from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib.staticfiles import finders
+from django.template.loader import render_to_string
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -10,7 +12,7 @@ from openpyxl import load_workbook
 
 from cuentas.models import RolUsuario
 from cuentas.servicios import crear_usuario
-from pizzeria.forms import FormularioMesa
+from pizzeria.forms import FormularioEditarCantidadPlato, FormularioMesa
 from pizzeria.models import (
     DetallePedido,
     EstadoDetalle,
@@ -1487,6 +1489,97 @@ class ExportacionVistasTests(TestCase):
         )
         self.assertNotIn('Content-Disposition', resp_vacio_exp)
         self.assertContains(resp_vacio_exp, 'No existen resultados para exportar con los filtros aplicados.')
+
+
+class BaseNavegacionUXVistasTests(TestCase):
+    """Pruebas de navegación unificada, aria-current y parcial incremental (T-02)."""
+
+    def setUp(self):
+        self.admin = crear_usuario(
+            nombre_usuario='admin_nav',
+            contrasena='password123',
+            rol=RolUsuario.ADMINISTRACION,
+        )
+        self.mozo = crear_usuario(
+            nombre_usuario='mozo_nav',
+            contrasena='password123',
+            rol=RolUsuario.MOZO,
+        )
+        self.cocina = crear_usuario(
+            nombre_usuario='cocina_nav',
+            contrasena='password123',
+            rol=RolUsuario.COCINA,
+        )
+        self.caja = crear_usuario(
+            nombre_usuario='caja_nav',
+            contrasena='password123',
+            rol=RolUsuario.CAJA,
+        )
+
+    def test_aria_current_y_navegacion_agrupada_por_rol_y_ruta(self):
+        self.client.force_login(self.admin)
+
+        resp_mesas = self.client.get(reverse('pizzeria:lista_mesas'))
+        self.assertContains(
+            resp_mesas,
+            '<a href="/administracion/mesas/" class="enlace-submenu" aria-current="page">Mesas</a>',
+            html=True,
+        )
+        self.assertIn('aria-current="true"', resp_mesas.content.decode('utf-8'))
+
+        resp_reportes = self.client.get(reverse('pizzeria:reportes_ventas'))
+        self.assertContains(
+            resp_reportes,
+            '<a href="/administracion/reportes/" class="enlace-nav" aria-current="page">Reportes</a>',
+            html=True,
+        )
+        self.assertNotIn('aria-current="true"', resp_reportes.content.decode('utf-8'))
+
+        casos_roles = (
+            (self.mozo, reverse('pizzeria:tablero_mozo'), 'Mesas y Pedidos'),
+            (self.cocina, reverse('pizzeria:tablero_cocina'), 'Tablero de Cocina'),
+            (self.caja, reverse('pizzeria:tablero_caja'), 'Tablero de Caja'),
+        )
+        for usuario, url, texto_enlace in casos_roles:
+            self.client.force_login(usuario)
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200)
+            html = resp.content.decode('utf-8')
+            self.assertContains(
+                resp,
+                f'<a href="{url}" class="enlace-nav" aria-current="page">{texto_enlace}</a>',
+                html=True,
+            )
+            self.assertNotIn('submenu-catalogos', html)
+            self.assertIn('<script defer src="/static/js/app.js"></script>', html)
+            self.assertIn('<dialog id="dialogo-confirmacion"', html)
+            self.assertNotIn('http://', html)
+            self.assertNotIn('https://', html)
+
+        self.client.force_login(self.mozo)
+        resp_consulta = self.client.get(reverse('pizzeria:consulta_pedidos'))
+        self.assertContains(
+            resp_consulta,
+            '<a href="/pedidos/consulta/" class="enlace-nav" aria-current="page">Consulta de Pedidos</a>',
+            html=True,
+        )
+
+    def test_parcial_control_cantidad_renderiza_botones_no_submit_y_campo_editable(self):
+        self.assertIsNotNone(finders.find('js/app.js'))
+        formulario = FormularioEditarCantidadPlato(initial={'cantidad': 3})
+        html = render_to_string(
+            'pizzeria/parciales/control_cantidad.html',
+            {'campo': formulario['cantidad'], 'etiqueta': 'Pizza Americana'},
+        )
+        self.assertIn('class="control-cantidad"', html)
+        self.assertIn('data-paso="-1"', html)
+        self.assertIn('data-paso="1"', html)
+        self.assertEqual(html.count('type="button"'), 2)
+        self.assertIn('aria-label="Disminuir cantidad de Pizza Americana"', html)
+        self.assertIn('aria-label="Aumentar cantidad de Pizza Americana"', html)
+        self.assertIn('type="number"', html)
+        self.assertIn('min="1"', html)
+        self.assertIn('value="3"', html)
 
 
 

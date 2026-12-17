@@ -6,8 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block titulo %}Pizzería — Gestión de Salón{% endblock %}</title>
     <link rel="stylesheet" href="{% static 'css/estilos.css' %}">
+    <script defer src="{% static 'js/app.js' %}"></script>
 </head>
 <body>
+    <a href="#contenido-principal" class="enlace-saltar">Saltar al contenido</a>
+
     <header class="encabezado">
         <div class="encabezado-contenido">
             <div class="marca">
@@ -16,30 +19,103 @@
             </div>
 
             {% if user.is_authenticated %}
-                <nav class="navegacion" aria-label="Navegación principal">
-                    {% if user.perfil %}
-                        {% if user.perfil.rol == 'ADMINISTRACION' %}
-                            <a href="{% url 'cuentas:lista_usuarios' %}" class="enlace-nav">Usuarios</a>
-                            <a href="{% url 'pizzeria:lista_mesas' %}" class="enlace-nav">Mesas</a>
-                            <a href="{% url 'pizzeria:lista_carta' %}" class="enlace-nav">Carta</a>
-                            <a href="{% url 'pizzeria:reportes_ventas' %}" class="enlace-nav">Reportes</a>
-                            {% block nav_administracion %}{% endblock %}
-                        {% elif user.perfil.rol == 'MOZO' %}
-                            <a href="{% url 'pizzeria:tablero_mozo' %}" class="enlace-nav">Mesas y Pedidos</a>
-                            {% block nav_mozo %}{% endblock %}
-                        {% elif user.perfil.rol == 'COCINA' %}
-                            <a href="{% url 'pizzeria:tablero_cocina' %}" class="enlace-nav">Tablero de Cocina</a>
-                            {% block nav_cocina %}{% endblock %}
-                        {% elif user.perfil.rol == 'CAJA' %}
-                            <a href="{% url 'pizzeria:tablero_caja' %}" class="enlace-nav">Tablero de Caja</a>
-                            {% block nav_caja %}{% endblock %}
-                        {% endif %}
-                        {% if user.perfil.rol == 'ADMINISTRACION' or user.perfil.rol == 'MOZO' or user.perfil.rol == 'COCINA' or user.perfil.rol == 'CAJA' %}
-                            <a href="{% url 'pizzeria:consulta_pedidos' %}" class="enlace-nav">Consulta de Pedidos</a>
-                        {% endif %}
-                    {% endif %}
-                    {% block navegacion_extra %}{% endblock %}
-                </nav>
+                {% with url_actual=request.resolver_match.view_name|default:'' %}
+                    <nav class="navegacion" aria-label="Principal">
+                        <button
+                            type="button"
+                            class="boton-menu-movil"
+                            aria-expanded="false"
+                            aria-controls="menu-principal"
+                        >
+                            <span aria-hidden="true">☰</span> Menú
+                        </button>
+                        <ul id="menu-principal" class="lista-nav">
+                            {% if user.perfil %}
+                                {% if user.perfil.rol == 'ADMINISTRACION' %}
+                                    <li class="item-nav-desplegable" data-nav-grupo>
+                                        <button
+                                            type="button"
+                                            class="boton-nav-grupo"
+                                            aria-expanded="false"
+                                            aria-controls="submenu-catalogos"
+                                            {% if url_actual == 'cuentas:lista_usuarios' or url_actual == 'cuentas:crear_usuario' or url_actual == 'cuentas:editar_usuario' or url_actual == 'cuentas:restablecer_contrasena' or url_actual == 'pizzeria:lista_mesas' or url_actual == 'pizzeria:crear_mesa' or url_actual == 'pizzeria:editar_mesa' or url_actual == 'pizzeria:lista_carta' or url_actual == 'pizzeria:crear_producto' or url_actual == 'pizzeria:editar_producto' %}aria-current="true"{% endif %}
+                                        >
+                                            Catálogos <span aria-hidden="true">▾</span>
+                                        </button>
+                                        <ul id="submenu-catalogos" class="submenu-nav" data-nav-submenu>
+                                            <li>
+                                                <a
+                                                    href="{% url 'cuentas:lista_usuarios' %}"
+                                                    class="enlace-submenu"
+                                                    {% if url_actual == 'cuentas:lista_usuarios' or url_actual == 'cuentas:crear_usuario' or url_actual == 'cuentas:editar_usuario' or url_actual == 'cuentas:restablecer_contrasena' %}aria-current="page"{% endif %}
+                                                >Usuarios</a>
+                                            </li>
+                                            <li>
+                                                <a
+                                                    href="{% url 'pizzeria:lista_mesas' %}"
+                                                    class="enlace-submenu"
+                                                    {% if url_actual == 'pizzeria:lista_mesas' or url_actual == 'pizzeria:crear_mesa' or url_actual == 'pizzeria:editar_mesa' %}aria-current="page"{% endif %}
+                                                >Mesas</a>
+                                            </li>
+                                            <li>
+                                                <a
+                                                    href="{% url 'pizzeria:lista_carta' %}"
+                                                    class="enlace-submenu"
+                                                    {% if url_actual == 'pizzeria:lista_carta' or url_actual == 'pizzeria:crear_producto' or url_actual == 'pizzeria:editar_producto' %}aria-current="page"{% endif %}
+                                                >Carta</a>
+                                            </li>
+                                        </ul>
+                                    </li>
+                                    <li>
+                                        <a
+                                            href="{% url 'pizzeria:reportes_ventas' %}"
+                                            class="enlace-nav"
+                                            {% if url_actual == 'pizzeria:reportes_ventas' %}aria-current="page"{% endif %}
+                                        >Reportes</a>
+                                    </li>
+                                    {% block nav_administracion %}{% endblock %}
+                                {% elif user.perfil.rol == 'MOZO' %}
+                                    <li>
+                                        <a
+                                            href="{% url 'pizzeria:tablero_mozo' %}"
+                                            class="enlace-nav"
+                                            {% if url_actual == 'pizzeria:tablero_mozo' or url_actual == 'pizzeria:abrir_pedido' or url_actual == 'pizzeria:detalle_pedido' %}aria-current="page"{% endif %}
+                                        >Mesas y Pedidos</a>
+                                    </li>
+                                    {% block nav_mozo %}{% endblock %}
+                                {% elif user.perfil.rol == 'COCINA' %}
+                                    <li>
+                                        <a
+                                            href="{% url 'pizzeria:tablero_cocina' %}"
+                                            class="enlace-nav"
+                                            {% if url_actual == 'pizzeria:tablero_cocina' %}aria-current="page"{% endif %}
+                                        >Tablero de Cocina</a>
+                                    </li>
+                                    {% block nav_cocina %}{% endblock %}
+                                {% elif user.perfil.rol == 'CAJA' %}
+                                    <li>
+                                        <a
+                                            href="{% url 'pizzeria:tablero_caja' %}"
+                                            class="enlace-nav"
+                                            {% if url_actual == 'pizzeria:tablero_caja' or url_actual == 'pizzeria:cobrar_pedido' %}aria-current="page"{% endif %}
+                                        >Tablero de Caja</a>
+                                    </li>
+                                    {% block nav_caja %}{% endblock %}
+                                {% endif %}
+                                {% if user.perfil.rol == 'ADMINISTRACION' or user.perfil.rol == 'MOZO' or user.perfil.rol == 'COCINA' or user.perfil.rol == 'CAJA' %}
+                                    <li>
+                                        <a
+                                            href="{% url 'pizzeria:consulta_pedidos' %}"
+                                            class="enlace-nav"
+                                            {% if url_actual == 'pizzeria:consulta_pedidos' %}aria-current="page"{% endif %}
+                                        >Consulta de Pedidos</a>
+                                    </li>
+                                {% endif %}
+                            {% endif %}
+                            {% block navegacion_extra %}{% endblock %}
+                        </ul>
+                    </nav>
+                {% endwith %}
 
                 <div class="usuario-sesion">
                     <span class="usuario-nombre">{{ user.username }}</span>
@@ -55,7 +131,7 @@
         </div>
     </header>
 
-    <main class="contenedor">
+    <main id="contenido-principal" tabindex="-1" class="contenedor">
         {% if messages %}
             <ul class="lista-mensajes" aria-live="polite">
                 {% for mensaje in messages %}
@@ -72,5 +148,14 @@
     <footer class="pie-pagina">
         <p>Sistema de Gestión de Pedidos — Pizzería</p>
     </footer>
+
+    <dialog id="dialogo-confirmacion" class="dialogo-confirmacion" aria-labelledby="dialogo-titulo" aria-describedby="dialogo-mensaje">
+        <h1 id="dialogo-titulo">Confirmar acción</h1>
+        <p id="dialogo-mensaje"></p>
+        <form method="dialog" class="dialogo-acciones">
+            <button type="submit" id="dialogo-boton-cancelar" value="cancelar" class="boton boton-secundario" autofocus>Cancelar</button>
+            <button type="submit" id="dialogo-boton-confirmar" value="confirmar" class="boton boton-peligro">Confirmar</button>
+        </form>
+    </dialog>
 </body>
 </html>

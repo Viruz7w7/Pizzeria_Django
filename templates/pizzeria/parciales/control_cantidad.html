@@ -1,0 +1,15 @@
+<div class="control-cantidad" data-control-cantidad>
+    <button
+        type="button"
+        class="boton-cantidad"
+        data-paso="-1"
+        aria-label="Disminuir cantidad{% if etiqueta %} de {{ etiqueta }}{% endif %}"
+    >-</button>
+    {{ campo }}
+    <button
+        type="button"
+        class="boton-cantidad"
+        data-paso="1"
+        aria-label="Aumentar cantidad{% if etiqueta %} de {{ etiqueta }}{% endif %}"
+    >+</button>
+</div>
